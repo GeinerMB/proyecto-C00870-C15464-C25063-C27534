@@ -7,6 +7,7 @@ import { createInput } from "./systems/inputSystem.js";
 import { createRenderer, getPlayerMuzzle } from "./systems/renderSystem.js";
 import { createSpawners, updateSpawners } from "./systems/spawnersSystem.js";
 import { resolveHits, resolveBeamHits } from "./systems/collisionSystem.js";
+import { createAudioSystem } from "./systems/audioSystem.js";
 import { roles } from "./roles.js";
 import { getHudSnapshot } from "./gameState.js";
 import { levels } from "./levels.js";
@@ -34,6 +35,7 @@ export function startGame(canvas, state, onHudChange) {
     createRenderer(context, spriteUrl, planet);
     
   const input = createInput(canvas);
+  const audio = createAudioSystem();
 
   let previousTime = null;
   let frameId;
@@ -53,6 +55,9 @@ export function startGame(canvas, state, onHudChange) {
     if (input.consumeAbility() && activateAbility(playerShip)) {
       if (playerShip.role === "especialista") {
         dropMedkit(playerShip, medkits, SPECIALIST_ABILITY.dropHealFraction);
+        audio.playSpecialistAbility();
+      } else if (playerShip.role === "cazador" || playerShip.role === "guardian") {
+        audio.playGuardianHunterAbility();
       }
     }
 
@@ -76,6 +81,7 @@ export function startGame(canvas, state, onHudChange) {
 
         for (let i = 0; i < shots; i++) {
           projectiles.push(createPlayerBullet(muzzle, playerShip.id, damage));
+          audio.playPlayerShot();
         }
       }
     }
@@ -90,7 +96,14 @@ export function startGame(canvas, state, onHudChange) {
       }
 
       if (playerShip.hp > 0) moveShip(playerShip, movement, dt);
+
+      const wasActive = isHunterActive(playerShip) || isGuardianActive(playerShip);
       updateAbility(playerShip, dt);
+      
+      if (wasActive && playerShip.ability.remaining === 0) {
+        audio.playGuardianHunterAbilityEnd();
+      }
+
       updateEnemies(enemies, dt);
       updatePlayerBullets(projectiles, dt, canvas.width);
       updateSpawners(spawners, enemies, dt);
@@ -98,6 +111,7 @@ export function startGame(canvas, state, onHudChange) {
       // Se procesan los contactos con los botiquines
       if (resolveMedkits(medkits, players, touchesMedkit, SPECIALIST_ABILITY.pickupHealFraction)) {
         pickupChangedHud = true;
+        audio.playMedkitHeal();
       }
 
       resolveHits(players, enemies, projectiles, hitsEnemy, contacts, planet);
@@ -210,5 +224,6 @@ export function startGame(canvas, state, onHudChange) {
   return function stopGame() {
     cancelAnimationFrame(frameId);
     input.dispose();
+    audio.dispose();
   };
 }
