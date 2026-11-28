@@ -1,7 +1,7 @@
 import { useLocation, useNavigate } from "react-router";
 import { useState } from "react";
 import { createGameSession } from "../js/game/gameSession.js";
-import { levels } from "../js/game/levels.js";
+import { getLevelConfig } from "../js/game/levels.js";
 import { planetTypes } from "../js/game/entities/planet.js";
 
 import GameModal from "../components/GameModal.jsx";
@@ -43,8 +43,9 @@ function LocalLobby({ progress }) {
     ...player,
     ...progress?.players.find(({ id }) => id === player.id),
   })));
-  const levelId = progress?.levelId ?? 1;
-  const planet = planetTypes[levels[levelId].planetType];
+  const level = getLevelConfig(progress?.levelId);
+  const levelId = level.id;
+  const planet = planetTypes[level.planetType];
 
   function changeCurrentRole(role) {
     setPlayers((previous) =>
@@ -133,7 +134,8 @@ function LocalLobby({ progress }) {
             <span
               className="lobby-mission-planet"
               role="img"
-              aria-label="Planeta de la misión"
+              aria-label={`Planeta ${planet.name}`}
+              style={{ "--mission-planet-sprite": `url(${planet.spriteUrl})` }}
             />
           </figure>
 
@@ -142,7 +144,7 @@ function LocalLobby({ progress }) {
             <dd>{planet.name}</dd>
 
             <dt>Dificultad:</dt>
-            <dd>Normal</dd>
+            <dd>{level.difficulty}</dd>
           </dl>
 
           {progress && (
