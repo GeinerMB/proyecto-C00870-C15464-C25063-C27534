@@ -8,8 +8,8 @@ import { updateSpawners } from "./systems/spawnersSystem.js";
 import { resolveHits, resolveBeamHits } from "./systems/collisionSystem.js";
 import { createAudioSystem } from "./systems/audioSystem.js";
 import { roles } from "./roles.js";
-import { getHudSnapshot } from "./gameState.js";
-import { levels } from "./levels.js";
+import { getHudSnapshot, resetLevelState, setGameOutcome } from "./gameState.js";
+import { hasNextLevel } from "./levels.js";
 import {
   HUNTER_ABILITY,
   SPECIALIST_ABILITY,
@@ -20,39 +20,83 @@ import {
   getAbilityPercent,
 } from "./systems/abilitySystem.js";
 
+function spawnLevelBoss(canvas, state) {
+  const bossType = state.level.bossType;
+  const config = enemyTypes[bossType];
+  const spawnY = (canvas.height - config.frameHeight) / 2;
+  const boss = createEnemy(bossType, canvas.width, spawnY);
+  boss.isBoss = true;
+  boss.spriteScale = 1.5;
+  boss.stopX = canvas.width * 0.82;
+
+  if (config.beam) {
+    boss.nextBeamHit = new Map();
+    const marginY = 200;
+    boss.patrol = {
+      positions: [marginY, canvas.height / 2, canvas.height - marginY],
+      from: 1,
+      to: 1,
+      cycle: 0,
+    };
+  }
+
+  if (config.shieldType) {
+    boss.shield = {
+      type: config.shieldType,
+      hp: shieldTypes[config.shieldType].maxHp,
+      phase: "pending",
+    };
+  }
+
+  state.enemies.push(boss);
+}
+
 export function startGame(canvas, state, onHudChange) {
   const context = canvas.getContext("2d");
-  if (!context) return;
+  if (!context) {
+    return { pause() {}, resume() {}, togglePause() {}, restart() {}, stop() {} };
+  }
 
-  canvas.focus();
-
-  const { players, planet, enemies, projectiles, spawners, contacts, medkits } = state;
-  const playerShip = players.get(state.localPlayerId);
+  const playerShip = state.players.get(state.localPlayerId);
   const spriteUrl = roles[playerShip.role].ship;
 
-  const { render, hitsEnemy, beamTouchesPlayer, touchesMedkit } =
-    createRenderer(context, spriteUrl, planet);
-    
-  const input = createInput(canvas);
+  let renderer = createRenderer(context, spriteUrl, state.planet);
+  const input = createInput(canvas, state, { onEscape: togglePause });
   const audio = createAudioSystem();
 
-  let previousTime = null;
-  let frameId;
+  let frameId = null;
+
+  function scheduleNextFrame() {
+    if (frameId === null && state.phase === "playing") {
+      frameId = requestAnimationFrame(frame);
+    }
+  }
+
+  function cancelPendingFrame() {
+    if (frameId !== null) {
+      cancelAnimationFrame(frameId);
+      frameId = null;
+    }
+  }
 
   function frame(time) {
+    frameId = null;
     if (state.phase !== "playing") return;
 
-    const deltaTime = previousTime === null
+    const { clock, players, planet, enemies, projectiles, spawners, contacts, medkits } = state;
+    const deltaTime = clock.previousTime === null
       ? 0
-      : Math.min((time - previousTime) / 1000, 0.5);
-    previousTime = time;
+      : Math.min((time - clock.previousTime) / 1000, 0.5);
+    clock.previousTime = time;
+    clock.deltaTime = deltaTime;
+    clock.elapsed += deltaTime;
     planet.age += deltaTime;
 
     const oldAbilityPercent = getAbilityPercent(playerShip);
     const oldHp = playerShip.hp;
     let pickupChangedHud = false;
 
-    // Apply the ability before processing shots from the same frame.
+    // Aplica la habilidad antes de procesar disparos del mismo fotograma.
     if (input.consumeAbility() && activateAbility(playerShip)) {
       if (playerShip.role === "especialista") {
         dropMedkit(playerShip, medkits, SPECIALIST_ABILITY.dropHealFraction);
@@ -63,12 +107,11 @@ export function startGame(canvas, state, onHudChange) {
     }
 
     const shots = input.consumeShots();
-    
     const oldScore = playerShip.score;
     const oldPlanetHp = planet.hp;
     const oldLevelId = state.levelId;
     const oldBossIncoming = state.bossIncoming;
-    const bossType = levels[state.levelId]?.bossType;
+    const bossType = state.level.bossType;
     const oldBoss = enemies.find((enemy) => enemy.type === bossType);
     const oldBossHp = oldBoss?.hp;
     const oldBossShieldHp = oldBoss?.shield?.hp;
@@ -91,7 +134,6 @@ export function startGame(canvas, state, onHudChange) {
     const dt = deltaTime / steps;
 
     for (let i = 0; i < steps; i++) {
-
       for (const ship of players.values()) {
         ship.healFxRemaining = Math.max(0, ship.healFxRemaining - dt);
       }
@@ -109,79 +151,51 @@ export function startGame(canvas, state, onHudChange) {
       updatePlayerBullets(projectiles, dt, canvas.width);
       updateSpawners(spawners, enemies, dt);
 
-      // Se procesan los contactos con los botiquines
-      if (resolveMedkits(medkits, players, touchesMedkit, SPECIALIST_ABILITY.pickupHealFraction)) {
+      if (resolveMedkits(medkits, players, renderer.touchesMedkit, SPECIALIST_ABILITY.pickupHealFraction)) {
         pickupChangedHud = true;
         audio.playMedkitHeal();
       }
 
-      resolveHits(players, enemies, projectiles, hitsEnemy, contacts, planet);
-      resolveBeamHits(players, enemies, beamTouchesPlayer);
+      resolveHits(players, enemies, projectiles, renderer.hitsEnemy, contacts, planet);
+      resolveBeamHits(players, enemies, renderer.beamTouchesPlayer);
 
-      const allSpawned = spawners.every(
-        (spawner) => spawner.spawned >= spawner.maxEnemies
-      );
+      const allSpawned = spawners.every((spawner) => spawner.spawned >= spawner.maxEnemies);
       if (!state.waveCleared && allSpawned && enemies.length > 0) {
         state.bossIncoming = true;
       }
 
       if (planet.hp === 0 || playerShip.hp === 0) {
-        state.phase = "defeat";
+        setGameOutcome(state, {
+          phase: "defeat",
+          winner: "enemies",
+          endReason: planet.hp === 0 ? "planet-destroyed" : "players-eliminated",
+        });
         break;
       }
 
-      // Se detecta el final de la oleada una sola vez.
-      if (!state.waveCleared && enemies.length === 0) {
-        const allSpawned = spawners.every(
-          (spawner) => spawner.spawned >= spawner.maxEnemies
-        );
-
-        if (allSpawned) {
-          state.waveCleared = true;
-          state.bossIncoming = false;
-
-          const bossType = levels[state.levelId].bossType;
-          const config = enemyTypes[bossType];
-          const spawnY = (canvas.height - config.frameHeight) / 2;
-          const boss = createEnemy(bossType, canvas.width, spawnY);
-          boss.isBoss = true;
-
-          boss.spriteScale = 1.5;
-          boss.stopX = canvas.width * 0.82;
-
-          if (config.beam) {
-            boss.nextBeamHit = new Map();
-            const marginY = 200;
-            boss.patrol = {
-              positions: [marginY, canvas.height / 2, canvas.height - marginY],
-              from: 1,
-              to: 1,
-              cycle: 0,
-            };
-          }
-
-          if (config.shieldType) {
-            boss.shield = {
-              type: config.shieldType,
-              hp: shieldTypes[config.shieldType].maxHp,
-              phase: "pending",
-            };
-          }
-          enemies.push(boss);
-        }
+      // Detecta el final de la oleada una sola vez para generar al jefe del nivel.
+      if (!state.waveCleared && enemies.length === 0 && allSpawned) {
+        state.waveCleared = true;
+        state.bossIncoming = false;
+        spawnLevelBoss(canvas, state);
       }
 
-      const activeBossType = levels[state.levelId]?.bossType;
+      const activeBossType = state.level.bossType;
       const bossIsDefeated = state.waveCleared
         && activeBossType
         && !enemies.some((enemy) => enemy.type === activeBossType);
       if (bossIsDefeated) {
-        state.phase = levels[state.levelId + 1] ? "level-complete" : "victory";
+        const nextExists = hasNextLevel(state.levelId);
+        setGameOutcome(state, {
+          phase: nextExists ? "level-complete" : "victory",
+          winner: "squad",
+          endReason: nextExists ? "level-cleared" : "campaign-cleared",
+        });
         break;
       }
     }
 
-    const currentBoss = enemies.find((enemy) => enemy.type === bossType);
+    const currentBoss = enemies.find((enemy) => enemy.type === state.level.bossType);
     const hudChanged =
       pickupChangedHud ||
       getAbilityPercent(playerShip) !== oldAbilityPercent ||
@@ -199,41 +213,66 @@ export function startGame(canvas, state, onHudChange) {
       onHudChange(getHudSnapshot(state));
     }
 
-    render(playerShip, enemies, projectiles, medkits, players);
+    renderer.render(playerShip, enemies, projectiles, medkits, players);
 
     if (state.phase === "playing") {
-      frameId = requestAnimationFrame(frame);
+      scheduleNextFrame();
     } else {
       input.setEnabled(false);
     }
   }
 
-  if (state.phase === "playing") frameId = requestAnimationFrame(frame);
-
   function pause() {
     if (state.phase !== "playing") return;
+
     state.phase = "paused";
-    cancelAnimationFrame(frameId);
+    cancelPendingFrame();
     input.setEnabled(false);
-    previousTime = null;
+    state.clock.previousTime = null;
     onHudChange(getHudSnapshot(state));
   }
 
   function resume() {
     if (state.phase !== "paused") return;
+
     state.phase = "playing";
     input.setEnabled(true);
-    previousTime = null;
+    state.clock.previousTime = null;
     canvas.focus();
     onHudChange(getHudSnapshot(state));
-    frameId = requestAnimationFrame(frame);
+    scheduleNextFrame();
+  }
+
+  function togglePause() {
+    if (state.phase === "playing") pause();
+    else if (state.phase === "paused") resume();
+  }
+
+  function restart(targetLevelId = state.levelId) {
+    cancelPendingFrame();
+    resetLevelState(state, targetLevelId);
+    renderer = createRenderer(context, spriteUrl, state.planet);
+    input.setEnabled(true);
+    canvas.focus();
+    onHudChange(getHudSnapshot(state));
+    scheduleNextFrame();
   }
 
   function stop() {
-    cancelAnimationFrame(frameId);
+    cancelPendingFrame();
     input.dispose();
     audio.dispose();
+    state.clock.previousTime = null;
   }
 
-  return { pause, resume, stop };
+  // Inicializa la partida sincronizando la vista y arrancando el bucle si está activa.
+  state.clock.previousTime = null;
+  input.setEnabled(state.phase === "playing");
+  onHudChange(getHudSnapshot(state));
+  if (state.phase === "playing") {
+    canvas.focus();
+    scheduleNextFrame();
+  }
+
+  return { pause, resume, togglePause, restart, stop };
 }

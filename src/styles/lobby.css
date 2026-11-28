@@ -190,7 +190,7 @@
   height: auto;
   aspect-ratio: 1 / 1;
 
-  background-image: var(--earth-sprite);
+  background-image: var(--mission-planet-sprite, var(--earth-sprite));
   background-repeat: no-repeat;
 
   background-size: 8000% 100%;
