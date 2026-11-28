@@ -125,7 +125,7 @@ function LocalGame({ setup, progress, attemptId }) {
   const [gameState] = useState(() => createGameState(setup, progress, attemptId));
   const [hud, setHud] = useState(() => getHudSnapshot(gameState));
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
-  const defeatReason = hud.planet.hp === 0
+  const defeatReason = hud.endReason === "planet-destroyed"
     ? `El planeta ${hud.planet.name} se quedó sin puntos de vida.`
     : `La nave de ${activePlayer?.name ?? "tu jugador"} se quedó sin puntos de vida.`;
   const paused = hud.phase === "paused";
@@ -139,7 +139,7 @@ function LocalGame({ setup, progress, attemptId }) {
     paused: "Continúa la partida o abandona para volver al inicio.",
     "level-complete": "Regresa al lobby para preparar el siguiente nivel.",
     defeat: defeatReason,
-    victory: "Completaste los 3 niveles y salvaste los planetas.",
+    victory: `Completaste los ${hud.totalLevels} niveles y salvaste los planetas.`,
   }[hud.phase];
   const continueLabel = hud.phase === "defeat"
     ? "Reintentar"
@@ -158,18 +158,7 @@ function LocalGame({ setup, progress, attemptId }) {
     const controller = startGame(canvasRef.current, gameState, setHud);
     controllerRef.current = controller;
 
-    function handlePause(event) {
-      if (event.code !== "Escape") return;
-      event.preventDefault();
-      if (event.repeat) return;
-
-      if (gameState.phase === "playing") controller?.pause();
-      else if (gameState.phase === "paused") controller?.resume();
-    }
-
-    window.addEventListener("keydown", handlePause);
     return () => {
-      window.removeEventListener("keydown", handlePause);
       controller?.stop();
       controllerRef.current = null;
     };
@@ -272,7 +261,6 @@ function LocalGame({ setup, progress, attemptId }) {
           width="1280"
           height="720"
           tabIndex={0}
-          onPointerDown={(event) => event.currentTarget.focus()}
           aria-labelledby="game-board-title"
           aria-describedby="game-board-description"
         >
