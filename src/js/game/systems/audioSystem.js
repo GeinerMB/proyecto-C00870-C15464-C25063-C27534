@@ -7,7 +7,7 @@ import guardianHunterAbilityEndSfx from "../../../assets/sfx/guar_hunt_ability_r
 function createSound(sfx) {
   const sound = new Audio(sfx);
   sound.preload = "auto";
-  sound.volume = 0.4;
+  sound.volume = 0.3;
   return sound;
 }
 
