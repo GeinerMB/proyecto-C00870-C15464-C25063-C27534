@@ -8,6 +8,7 @@ import Rules from "./pages/Rules.jsx";
 import Game from "./pages/Game.jsx";
 import Scoreboard from "./pages/Scoreboard.jsx";
 import AboutUs from "./pages/About-us.jsx";
+import useButtonSounds from "./js/components/useButtonSounds.js";
 
 function BackgroundMusic() {
   const mainAudioRef = useRef(null);
@@ -68,6 +69,7 @@ function BackgroundMusic() {
 
 export default function App() {
   const isGame = useMatch("/game") !== null;
+  useButtonSounds();
 
   return (
     <>

@@ -179,6 +179,7 @@ export function startGame(canvas, state, onHudChange) {
       }
 
       if (planet.hp === 0 || playerShip.hp === 0) {
+        if (oldPlanetHp > 0 && planet.hp === 0) audio.playPlanetExplosion();
         if (oldHp > 0 && playerShip.hp === 0) audio.playPlayerExplosion();
         setGameOutcome(state, {
           phase: "defeat",
