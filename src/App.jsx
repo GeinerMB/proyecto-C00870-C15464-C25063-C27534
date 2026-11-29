@@ -35,7 +35,7 @@ function BackgroundMusic() {
 
     const listeners = new AbortController();
     const options = { capture: true, signal: listeners.signal };
-    audio.volume = isLobby ? 0.4 : 0.8;
+    audio.volume = isLobby ? 0.3 : 0.8;
 
     function play() {
       audio.play().then(() => listeners.abort()).catch((error) => {

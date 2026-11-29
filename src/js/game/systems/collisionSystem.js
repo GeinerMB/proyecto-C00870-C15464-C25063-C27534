@@ -48,7 +48,12 @@ export function resolveBeamHits(players, enemies, touchesPlayer) {
   }
 }
 
-export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, planet) {
+export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, planet, events) {
+  function destroyEnemy(index) {
+    const [enemy] = enemies.splice(index, 1);
+    events?.onEnemyDestroyed(enemy);
+  }
+
   // Resolver los disparos primero. Una baja ya no puede embestir en este paso.
   for (let i = bullets.length - 1; i >= 0; i--) {
     const bullet = bullets[i];
@@ -60,7 +65,7 @@ export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, plan
     damageEnemy(enemy, bullet.damage)
 
     if (enemy.hp === 0) {
-      enemies.splice(index, 1);
+      destroyEnemy(index);
       players.get(bullet.ownerId).score += enemy.points;
     }
   }
@@ -70,7 +75,7 @@ export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, plan
     if (!hitsEnemy(planet, enemy)) continue;
 
     planet.hp = Math.max(0, planet.hp - enemy.planetDamage);
-    enemies.splice(i, 1);
+    destroyEnemy(i);
   }
 
   for (const ship of players.values()) {
@@ -84,14 +89,17 @@ export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, plan
       const enemy = enemies[i];
       if (!hitsEnemy(ship, enemy)) continue;
 
+      const newContact = !previous?.has(enemy);
+      if (newContact) events?.onPlayerHit(ship);
+
       // La embestida protegida elimina cualquier nave normal al tocarla.
       if (guardianActive && !enemy.isBoss) {
-        enemies.splice(i, 1);
+        destroyEnemy(i);
         continue;
       }
 
       // Un contacto sostenido con el jefe cuenta como una sola embestida.
-      if (!previous?.has(enemy)) {
+      if (newContact) {
         ship.hp = Math.max(0, ship.hp - 1);
 
         if (!guardianActive) {
@@ -100,7 +108,7 @@ export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, plan
       }
 
       if (enemy.hp === 0) {
-        enemies.splice(i, 1);
+        destroyEnemy(i);
       } else {
         current.add(enemy);
       }

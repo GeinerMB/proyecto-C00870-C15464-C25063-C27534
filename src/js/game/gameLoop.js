@@ -1,6 +1,6 @@
 import { moveShip } from "./entities/player.js";
 import { dropMedkit, resolveMedkits } from "./entities/medkit.js";
-import { createEnemy, enemyTypes, shieldTypes, updateEnemies } from "./entities/enemies.js";
+import { createEnemy, enemyTypes, shieldTypes, updateEnemies, getBossBeamAudioTime } from "./entities/enemies.js";
 import { createPlayerBullet, updatePlayerBullets } from "./entities/playerBullet.js";
 import { createInput } from "./systems/inputSystem.js";
 import { createRenderer, getPlayerMuzzle } from "./systems/renderSystem.js";
@@ -54,7 +54,7 @@ function spawnLevelBoss(canvas, state) {
 export function startGame(canvas, state, onHudChange) {
   const context = canvas.getContext("2d");
   if (!context) {
-    return { pause() {}, resume() {}, togglePause() {}, restart() {}, stop() {} };
+    return { pause() {}, resume() {}, togglePause() {}, restart() {}, stop() {}, playGameOverVoice() {} };
   }
 
   const playerShip = state.players.get(state.localPlayerId);
@@ -63,6 +63,14 @@ export function startGame(canvas, state, onHudChange) {
   let renderer = createRenderer(context, spriteUrl, state.planet);
   const input = createInput(canvas, state, { onEscape: togglePause });
   const audio = createAudioSystem();
+  const collisionEvents = {
+    onPlayerHit(ship) {
+      if (ship === playerShip) audio.playPlayerHit();
+    },
+    onEnemyDestroyed(enemy) {
+      if (!enemy.isBoss) audio.playEnemyDeath();
+    },
+  };
 
   let frameId = null;
 
@@ -141,10 +149,16 @@ export function startGame(canvas, state, onHudChange) {
       if (playerShip.hp > 0) moveShip(playerShip, movement, dt);
 
       const wasActive = isHunterActive(playerShip) || isGuardianActive(playerShip);
+      const wasRecharging = playerShip.ability.readyIn > 0;
+
       updateAbility(playerShip, dt);
       
       if (wasActive && playerShip.ability.remaining === 0) {
         audio.playGuardianHunterAbilityEnd();
+      }
+
+      if (wasRecharging && playerShip.ability.readyIn === 0 && playerShip.hp > 0) {
+        audio.playAbilityCharged();
       }
 
       updateEnemies(enemies, dt);
@@ -156,7 +170,7 @@ export function startGame(canvas, state, onHudChange) {
         audio.playMedkitHeal();
       }
 
-      resolveHits(players, enemies, projectiles, renderer.hitsEnemy, contacts, planet);
+      resolveHits(players, enemies, projectiles, renderer.hitsEnemy, contacts, planet, collisionEvents);
       resolveBeamHits(players, enemies, renderer.beamTouchesPlayer);
 
       const allSpawned = spawners.every((spawner) => spawner.spawned >= spawner.maxEnemies);
@@ -165,6 +179,7 @@ export function startGame(canvas, state, onHudChange) {
       }
 
       if (planet.hp === 0 || playerShip.hp === 0) {
+        if (oldHp > 0 && playerShip.hp === 0) audio.playPlayerExplosion();
         setGameOutcome(state, {
           phase: "defeat",
           winner: "enemies",
@@ -196,6 +211,12 @@ export function startGame(canvas, state, onHudChange) {
     }
 
     const currentBoss = enemies.find((enemy) => enemy.type === state.level.bossType);
+    audio.syncBossBeam(state.phase === "playing" ? getBossBeamAudioTime(currentBoss) : null);
+
+    if (oldBoss?.isBoss && oldBossHp > 0 && oldBoss.hp === 0) {
+      audio.playBossDeath();
+    }
+
     const hudChanged =
       pickupChangedHud ||
       getAbilityPercent(playerShip) !== oldAbilityPercent ||
@@ -226,6 +247,7 @@ export function startGame(canvas, state, onHudChange) {
     if (state.phase !== "playing") return;
 
     state.phase = "paused";
+    audio.syncBossBeam(null);
     cancelPendingFrame();
     input.setEnabled(false);
     state.clock.previousTime = null;
@@ -250,6 +272,8 @@ export function startGame(canvas, state, onHudChange) {
 
   function restart(targetLevelId = state.levelId) {
     cancelPendingFrame();
+    audio.syncBossBeam(null);
+    audio.dispose();
     resetLevelState(state, targetLevelId);
     renderer = createRenderer(context, spriteUrl, state.planet);
     input.setEnabled(true);
@@ -274,5 +298,5 @@ export function startGame(canvas, state, onHudChange) {
     scheduleNextFrame();
   }
 
-  return { pause, resume, togglePause, restart, stop };
+  return { pause, resume, togglePause, restart, stop, playGameOverVoice: audio.playGameOverVoice };
 }

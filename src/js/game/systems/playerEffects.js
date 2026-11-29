@@ -37,6 +37,7 @@ export function createPlayerEffects(loadImage) {
         frame = tick;
       } else {
         image = invincibility;
+        effectScale = 2;
         frame = (tick - 8) % 10;
       }
     } else if (ship.role === "guardian" && ship.ability.readyIn > 0) {

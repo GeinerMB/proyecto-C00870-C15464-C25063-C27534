@@ -117,6 +117,16 @@ function updateBossPatrol(enemy, beam) {
   enemy.y = startY + (endY - startY) * progress;
 }
 
+export function getBossBeamAudioTime(boss) {
+  if (boss?.beamTime === undefined) return null;
+
+  const beam = enemyTypes[boss.type].beam;
+  const timeInCycle = boss.beamTime % getBeamCycleDuration(beam);
+  const soundStart = Math.max(0, beam.rechargeSeconds - 1);
+
+  return timeInCycle >= soundStart ? timeInCycle - soundStart : null;
+}
+
 // Crea un enemigo del tipo indicado en la posición de aparición.
 export function createEnemy(type, spawnX, spawnY) {
   const config = enemyTypes[type];
