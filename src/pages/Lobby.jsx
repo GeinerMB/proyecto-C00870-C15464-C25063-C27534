@@ -8,26 +8,26 @@ import GameModal from "../components/GameModal.jsx";
 import PlayerCard from "../components/PlayerCard.jsx";
 import "../styles/lobby.css";
 
-const initialPlayers = [
-  {
-    id: "player-1",
-    name: "Jugador 1",
-    role: "cazador",
-    ready: false,
-  },
-  {
-    id: "player-2",
-    name: "Jugador 2",
-    role: "cazador",
-    ready: true,
-  },
-  {
-    id: "player-3",
-    name: "Jugador 3",
-    role: "guardian",
-    ready: false,
-  },
-];
+// const initialPlayers = [
+//   {
+//     id: "player-1",
+//     name: "Jugador 1",
+//     role: "cazador",
+//     ready: false,
+//   },
+//   {
+//     id: "player-2",
+//     name: "Jugador 2",
+//     role: "cazador",
+//     ready: true,
+//   },
+//   {
+//     id: "player-3",
+//     name: "Jugador 3",
+//     role: "guardian",
+//     ready: false,
+//   },
+// ];
 
 export default function Lobby() {
   const location = useLocation();
@@ -38,36 +38,31 @@ export default function Lobby() {
 function LocalLobby({ progress }) {
   const navigate = useNavigate();
 
-  const currentPlayerId = progress?.localPlayerId ?? "player-1";
-  const [players, setPlayers] = useState(() => initialPlayers.map((player) => ({
-    ...player,
-    ...progress?.players.find(({ id }) => id === player.id),
-  })));
-  const level = getLevelConfig(progress?.levelId);
+  const session = progress ?? createGameSession();
+  const currentPlayerId = session.localPlayerId;
+  const currentPlayer = session.players.find(({ id }) => id === currentPlayerId);
+
+  const [role, setRole] = useState(currentPlayer.role);
+  const [ready, setReady] = useState(false);
+
+  const level = getLevelConfig(session.levelId);
   const levelId = level.id;
   const planet = planetTypes[level.planetType];
 
-  function changeCurrentRole(role) {
-    setPlayers((previous) =>
-      previous.map((player) =>
-        player.id === currentPlayerId ? { ...player, role } : player
-      )
-    );
-  }
-
   function play() {
-    const { id, name, role } = players.find(
-      (player) => player.id === currentPlayerId
-    );
+    if (!ready) return;
 
-    const session = progress ? {
-      ...progress,
-      players: progress.players.map((player) => player.id === currentPlayerId
-        ? { ...player, role }
-        : player),
-    } : createGameSession({ id, name, role });
+    const nextSession = {
+      ...session,
+      players: session.players.map((player) =>
+        player.id === currentPlayerId ? { ...player, role } : player
+      ),
+    };
 
-    navigate("/game", { replace: true, state: { session, attemptId: crypto.randomUUID() } });
+    navigate("/game", {
+      replace: true,
+      state: { session: nextSession, attemptId: crypto.randomUUID() },
+    });
   }
   
   return (
@@ -79,33 +74,33 @@ function LocalLobby({ progress }) {
               Prepara tu escuadrón
             </h1>
             <p id="lobby-room_occupancy" className="lobby-room_occupancy">
-              3 de 4 espacios ocupados
+              1 jugador
             </p>
           </header>
 
           <ul id="players-list" className="players-list" aria-label="squad-players">
-            {players.map((player) => (
-              <PlayerCard
-                key={player.id}
-                player={player}
-                isCurrentPlayer={player.id === currentPlayerId}
-                onRoleChange={changeCurrentRole}
-                onControls={() => navigate("/rules")}
-                leaveModalId="leave-from-lobby"
-              />
-            ))}
+            <PlayerCard
+              player={{ ...currentPlayer, role, ready }}
+              isCurrentPlayer
+              onRoleChange={setRole}
+              onReady={() => setReady((wasReady) => !wasReady)}
+              onControls={() => navigate("/rules")}
+              leaveModalId="leave-from-lobby"
+            />
 
-            <li>
-              <article className="player-card player-card-empty">
-                <p>Espacio libre</p>
-                <button
-                  type="button"
-                  className="player-card-button player-card-button-invite"
-                >
-                  Invitar
-                </button>
-              </article>
-            </li>             
+            {[2, 3, 4].map((slot) => (
+              <li key={slot}>
+                <article className="player-card player-card-empty">
+                  <p>Espacio libre</p>
+                  <button
+                    type="button"
+                    className="player-card-button player-card-button-invite"
+                  >
+                    Invitar
+                  </button>
+                </article>
+              </li>
+            ))}
           </ul>
 
           <footer className="lobby-room_footer">
@@ -168,6 +163,7 @@ function LocalLobby({ progress }) {
               type="button"
               className="lobby-mission-button lobby-mission-play"
               onClick={play}
+              disabled={!ready}
             >
               Jugar
             </button>  

@@ -170,6 +170,7 @@ function LocalGame({ setup, progress, attemptId }) {
 
     if (hud.phase !== "playing" && !dialog.open) {
       dialog.showModal();
+      if (hud.phase === "defeat") controllerRef.current?.playGameOverVoice();
     } else if (hud.phase === "playing" && dialog.open) {
       dialog.close();
       canvasRef.current?.focus();
