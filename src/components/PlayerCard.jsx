@@ -4,6 +4,7 @@ export default function PlayerCard({
   player,
   isCurrentPlayer,
   onRoleChange,
+  onReady,
   onControls,
   leaveModalId,
 }) {
@@ -46,6 +47,7 @@ export default function PlayerCard({
 								name={roleSelectId}
 								className="player-card-role-select"
 								value={player.role}
+                disabled={player.ready}
                 onChange={(event) => onRoleChange(event.target.value)}
 							>
 								{Object.entries(roles).map(([value, role]) => (
@@ -61,6 +63,7 @@ export default function PlayerCard({
                 type="button"
                 className="player-card-button"
                 onClick={onControls}
+                disabled={player.ready}
               >
                 Controles
               </button>
@@ -68,8 +71,10 @@ export default function PlayerCard({
               <button
                 type="button"
                 className="player-card-button player-card-button-ready"
+                data-ready={player.ready}
+                onClick={onReady}
               >
-                Listo
+                {player.ready ? "Cancelar" : "Listo"}
               </button>
 
               <button

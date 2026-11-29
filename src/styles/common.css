@@ -317,6 +317,12 @@ dialog::backdrop {
    9. Efectos y transiciones
    -------------------------------------------------------------------------- */
 
+button:disabled {
+  filter: grayscale(1);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
 @media (hover: hover) {
   button:hover {
     transform: translateY(-2px);
