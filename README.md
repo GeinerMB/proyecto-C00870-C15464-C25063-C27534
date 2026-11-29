@@ -170,23 +170,21 @@ multijugador corresponde a una entrega posterior.
 
 ## Comandos disponibles
 
-| Comando | Función |
-| --- | --- |
-| `npm install` | Instala las dependencias del proyecto. |
-| `npm ci` | Instala las dependencias según `package-lock.json`. |
-| `npm run dev` | Ejecuta la interfaz con actualización automática al guardar cambios. |
-| `npm run build` | Genera la versión compilada en `dist/`. |
-| `npm start` | Inicia Express en el puerto 3000 para servir la aplicación; requiere ejecutar antes `npm run build`. |
-| `npm run dev:server` | Inicia Express y lo reinicia cuando cambia el código del servidor; no recompila la interfaz. |
-| `npm run preview` | Permite revisar localmente la compilación generada con `npm run build`. |
+Ejecutar los comandos desde la raíz del repositorio. Ambas columnas realizan
+la misma función. En PowerShell de Windows, `npm.cmd` también funciona cuando
+la política de ejecución bloquea `npm.ps1`.
 
-Después de obtener cambios que modifiquen las dependencias, ejecutar nuevamente
-`npm ci` antes de continuar trabajando. Para ejecutar la compilación con Express:
-
-```bash
-npm run build
-npm start
-```
+| WSL | PowerShell (Windows) | Función |
+| --- | --- | --- |
+| `npm install` | `npm.cmd install` | Instala las dependencias del proyecto. |
+| `npm ci` | `npm.cmd ci` | Reinstala las dependencias según `package-lock.json`. Usar después de obtener cambios en las dependencias. |
+| `npm run dev` | `npm.cmd run dev` | Inicia Vite con actualización automática al guardar. Abrir la URL que indique la terminal, normalmente `http://localhost:5173/proyecto-C00870-C15464-C25063-C27534/`. |
+| `npm run build` | `npm.cmd run build` | Genera la versión compilada en `dist/`. |
+| `npm start` | `npm.cmd start` | Inicia Express en el puerto 3000 para servir la aplicación. Requiere una compilación previa. |
+| `npm run dev:server` | `npm.cmd run dev:server` | Inicia Express y lo reinicia cuando cambia el código del servidor. Sirve la última compilación de la interfaz. |
+| `npm run preview` | `npm.cmd run preview` | Permite revisar localmente la última compilación. |
+| `npm run lint` | `npm.cmd run lint` | Revisa el código con ESLint. |
+| `npm run lint:css:game` | `npm.cmd run lint:css:game` | Revisa los estilos del juego en `src/styles/game.css` con Stylelint. |
 
 ## Flujo de juego y marcadores locales
 
@@ -219,15 +217,6 @@ solo quedan disponibles temporalmente mientras la página permanezca abierta.
 El progreso viaja entre juego y lobby en el estado de navegación; no se guarda
 como una partida persistente en LocalStorage.
 
-Para probar en PowerShell desde la raíz del repositorio:
-
-```powershell
-npm.cmd ci
-npm.cmd run dev
-```
-
-Abrir la dirección que muestre Vite, normalmente
-`http://localhost:5173/proyecto-C00870-C15464-C25063-C27534/`.
 Desde Jugar, entrar al lobby y comenzar. El tablero usa WASD o flechas para
 moverse, Espacio para disparar y E para activar la habilidad.
 
@@ -236,14 +225,6 @@ puntaje restaurado, abandono y victoria al completar el tercer nivel. Tras una
 derrota o victoria, abrir Marcadores y recargar para comprobar la persistencia.
 Para comprobar el estado vacío, eliminar únicamente la clave indicada desde las
 herramientas de desarrollo del navegador y recargar Marcadores.
-
-Validaciones disponibles del proyecto:
-
-```powershell
-npm.cmd run lint
-npm.cmd run lint:css:game
-npm.cmd run build
-```
 
 ## Archivos de dependencias y compilación
 
