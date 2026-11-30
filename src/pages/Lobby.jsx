@@ -1,12 +1,69 @@
-import { Link, useNavigate } from "react-router";
-import fighterShip from "../../assets/player/fighter_ship.svg";
-import planetImage from "../../assets/planets/planet_earth.png";
+import { useLocation, useNavigate } from "react-router";
+import { useState } from "react";
+import { createGameSession } from "../js/game/gameSession.js";
+import { getLevelConfig } from "../js/game/levels.js";
+import { planetTypes } from "../js/game/entities/planet.js";
 
 import GameModal from "../components/GameModal.jsx";
+import PlayerCard from "../components/PlayerCard.jsx";
 import "../styles/lobby.css";
 
+// const initialPlayers = [
+//   {
+//     id: "player-1",
+//     name: "Jugador 1",
+//     role: "cazador",
+//     ready: false,
+//   },
+//   {
+//     id: "player-2",
+//     name: "Jugador 2",
+//     role: "cazador",
+//     ready: true,
+//   },
+//   {
+//     id: "player-3",
+//     name: "Jugador 3",
+//     role: "guardian",
+//     ready: false,
+//   },
+// ];
+
 export default function Lobby() {
+  const location = useLocation();
+
+  return <LocalLobby key={location.key} progress={location.state?.session} />;
+}
+
+function LocalLobby({ progress }) {
   const navigate = useNavigate();
+
+  const session = progress ?? createGameSession();
+  const currentPlayerId = session.localPlayerId;
+  const currentPlayer = session.players.find(({ id }) => id === currentPlayerId);
+
+  const [role, setRole] = useState(currentPlayer.role);
+  const [ready, setReady] = useState(false);
+
+  const level = getLevelConfig(session.levelId);
+  const levelId = level.id;
+  const planet = planetTypes[level.planetType];
+
+  function play() {
+    if (!ready) return;
+
+    const nextSession = {
+      ...session,
+      players: session.players.map((player) =>
+        player.id === currentPlayerId ? { ...player, role } : player
+      ),
+    };
+
+    navigate("/game", {
+      replace: true,
+      state: { session: nextSession, attemptId: crypto.randomUUID() },
+    });
+  }
   
   return (
     <>
@@ -17,176 +74,33 @@ export default function Lobby() {
               Prepara tu escuadrón
             </h1>
             <p id="lobby-room_occupancy" className="lobby-room_occupancy">
-              3 de 4 espacios ocupados
+              1 jugador
             </p>
           </header>
 
           <ul id="players-list" className="players-list" aria-label="squad-players">
-            <li>
-              <article aria-labelledby="player-one-title" className="player-card player-card-host">
-                <h2 id="player-one-title" className="player-card_name">
-                  Jugador 1
-                </h2>
-      
-                <figure className="player-ship-preview">
-                  <img
-                    className="player-card-ship"
-                    src={fighterShip}
-                    alt="Nave del rol Cazador"
-                    width="96"
-                    height="96"
-                  />
-                </figure>
+            <PlayerCard
+              player={{ ...currentPlayer, role, ready }}
+              isCurrentPlayer
+              onRoleChange={setRole}
+              onReady={() => setReady((wasReady) => !wasReady)}
+              onControls={() => navigate("/rules")}
+              leaveModalId="leave-from-lobby"
+            />
 
-                <div className="player-card-role">
-                  {/* <h3>Rol</h3> */}
-                  <label
-                    className="player-card-role-label"
-                    htmlFor="player-one-role"
-                  >
-                    Rol
-                  </label>
-                  <select
-                    id="player-one-role"
-                    name="player-one-role"
-                    className="player-card-role-select"
-                  >
-                    <option value="cazador">Cazador</option>
-                    <option value="guardian">Guardián</option>
-                    <option value="especialista">Especialista</option>
-                  </select>
-                </div>
-                
-                <div className="player-card-actions">
+            {[2, 3, 4].map((slot) => (
+              <li key={slot}>
+                <article className="player-card player-card-empty">
+                  <p>Espacio libre</p>
                   <button
                     type="button"
-                    className="player-card-button"
-                    onClick={() => navigate("/rules")}
+                    className="player-card-button player-card-button-invite"
                   >
-                    Controles
+                    Invitar
                   </button>
-
-                  <button
-                    type="button"
-                    className="player-card-button player-card-button-ready"
-                  >
-                    Listo
-                  </button>
-
-                  <button
-                    type="button"
-                    className="player-card-button player-card-button-abandon"
-                    command="show-modal"
-                    commandfor="leave-from-lobby"
-                  >
-                    Abandonar
-                  </button>
-                </div>
-
-              </article>
-            </li>
-            <li>
-              <article aria-labelledby="player-two-title" className="player-card">
-                <h2 id="player-two-title" className="player-card_name">
-                  Jugador 2
-                </h2>
-
-                <figure className="player-ship-preview">
-                  <img
-                    className="player-card-ship"
-                    src={fighterShip}
-                    alt="Nave del rol Cazador"
-                    width="96"
-                    height="96"
-                  />
-                </figure>
-
-                <div className="player-card-role">
-                  <label
-                    className="player-card-role-label"
-                    htmlFor="player-two-role"
-                  >
-                    Rol
-                  </label>
-                  <select
-                    id="player-two-role"
-                    name="player-two-role"
-                    className="player-card-role-select"
-                  >
-                    <option value="cazador">Cazador</option>
-                    <option value="guardian">Guardián</option>
-                    <option value="especialista">Especialista</option>
-                  </select>
-                </div>
-
-                <div className="player-card-status">
-                  <p>Listo</p>
-
-                  <button 
-                    type="button"
-                    className="player-card-button player-card-button-expel">
-                    Expulsar
-                  </button>                  
-                </div>
-              </article>
-            </li>
-            <li>
-              <article aria-labelledby="player-three-title" className="player-card">
-                <h2 id="player-three-title" className="player-card_name">
-                  Jugador 3
-                </h2>
-                <figure className="player-ship-preview">
-                  <img
-                    className="player-card-ship"
-                    src={fighterShip}
-                    alt="Nave del rol Cazador"
-                    width="96"
-                    height="96"
-                  />
-                </figure>
-
-                <div className="player-card-role">
-                  <label
-                    className="player-card-role-label"
-                    htmlFor="player-three-role"
-                  >
-                    Rol
-                  </label>
-
-                  <select
-                    id="player-three-role"
-                    name="player-three-role"
-                    className="player-card-role-select"
-                  >
-                    <option value="cazador">Cazador</option>
-                    <option value="guardian">Guardián</option>
-                    <option value="especialista">Especialista</option>
-                  </select>
-                </div>
-
-                <div className="player-card-status">
-                  <p>En preparación...</p>
-
-                  <button 
-                    type="button" 
-                    className="player-card-button player-card-button-expel">
-                    Expulsar
-                  </button>                
-                </div>
-              </article>
-            </li>
-            <li>
-              <article aria-labelledby="player-four-title" className="player-card player-card-empty">
-
-                <p>Espacio libre</p>
-                <button 
-                  type="button"
-                  className="player-card-button player-card-button-invite"
-                >
-                  Invitar
-                </button>
-              </article>
-            </li>              
+                </article>
+              </li>
+            ))}
           </ul>
 
           <footer className="lobby-room_footer">
@@ -207,7 +121,7 @@ export default function Lobby() {
         <section id="lobby-mission" className="lobby-mission" aria-labelledby="lobby-mission-title">
           <header className="lobby-mission_header">
             <h2 id="lobby-mission-title" className="lobby-mission_title">
-              Misión
+              Misión · Nivel {levelId}
             </h2>
           </header>
 
@@ -215,28 +129,41 @@ export default function Lobby() {
             <span
               className="lobby-mission-planet"
               role="img"
-              aria-label="Planeta de la misión"
+              aria-label={`Planeta ${planet.name}`}
+              style={{ "--mission-planet-sprite": `url(${planet.spriteUrl})` }}
             />
           </figure>
 
           <dl className="lobby-mission-details">
             <dt>Planeta:</dt>
-            <dd>Tierra</dd>
+            <dd>{planet.name}</dd>
 
             <dt>Dificultad:</dt>
-            <dd>Normal</dd>
+            <dd>{level.difficulty}</dd>
           </dl>
+
+          {progress && (
+            <p role="status">
+              {progress.outcome === "victory"
+                ? "¡Misión completada! Puedes comenzar una nueva partida."
+                : progress.outcome === "defeat"
+                  ? `Reintentarás el nivel ${levelId} con el puntaje que tenías al comenzarlo.`
+                  : `Continúa al nivel ${levelId} con tu puntaje acumulado.`}
+              {" "}Puntos: {progress.players.find(({ id }) => id === currentPlayerId)?.score ?? 0}.
+            </p>
+          )}
 
           <div className="lobby-mission-actions">
             <button type="button" className="lobby-mission-button lobby-mission-privacy">
-              <span class="privacy-icon" aria-hidden="true"></span>
+              <span className="privacy-icon" aria-hidden="true"></span>
               <span>Privada</span>
             </button>  
 
             <button
               type="button"
               className="lobby-mission-button lobby-mission-play"
-              onClick={() => navigate("/game")}
+              onClick={play}
+              disabled={!ready}
             >
               Jugar
             </button>  
