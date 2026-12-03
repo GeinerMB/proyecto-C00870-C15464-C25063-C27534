@@ -12,6 +12,7 @@ import { startGame } from "../js/game/gameLoop.js";
 import { createAudioSystem } from "../js/game/systems/audioSystem.js";
 import { getBossBeamAudioTime, shieldTypes } from "../js/game/entities/enemies.js";
 import { getLevelConfig } from "../js/game/levels.js";
+import { getAbilityPercent } from "../js/game/systems/abilitySystem.js";
 import { planetTypes } from "../js/game/entities/planet.js";
 import GameModal from "../components/GameModal.jsx";
 
@@ -120,16 +121,18 @@ export default function Game() {
       setup={location.state?.player}
       progress={location.state?.session}
       attemptId={location.state?.attemptId}
+      testRole={new URLSearchParams(location.search).get("rol")}
     />
   );
 }
 
-function LocalGame({ setup, progress, attemptId }) {
+function LocalGame({ setup, progress, attemptId, testRole }) {
   const navigate = useNavigate();
   const canvasRef = useRef(null);
   const plazasRef = useRef([]);
   const proyectilesRef = useRef([]);
   const enemigosRef = useRef([]);
+  const botiquinesRef = useRef([]);
   const dialogRef = useRef(null);
   const controllerRef = useRef(null);
   const socketRef = useRef(null);
@@ -147,7 +150,7 @@ function LocalGame({ setup, progress, attemptId }) {
     if (!partidaDirecta) return;
 
     // Socket.IO connection and event handling for direct match
-    const socket = io("/partida", { autoConnect: false });
+    const socket = io("/partida", { autoConnect: false, auth: { rol: testRole } });
     const audio = createAudioSystem();
     socketRef.current = socket;
     audioRef.current = audio;
@@ -161,6 +164,11 @@ function LocalGame({ setup, progress, attemptId }) {
         "jefe-aparece": audio.playBossAppearance,
         "jefe-muerte": audio.playBossDeath,
         victoria: audio.playVictory,
+        "habilidad-activar": audio.playGuardianHunterAbility,
+        "habilidad-fin": audio.playGuardianHunterAbilityEnd,
+        "habilidad-lista": audio.playAbilityCharged,
+        "habilidad-especialista": audio.playSpecialistAbility,
+        curacion: audio.playMedkitHeal,
       };
       sonidos[sonido]?.();
     });
@@ -169,7 +177,7 @@ function LocalGame({ setup, progress, attemptId }) {
       setErrorDeRed("");
       setPlazasEnRed(plazas.map((nave) => {
         if (!nave) return null;
-        return { ...nave, esMiNave: nave.id === socket.id };
+        return { ...nave, abilityPercent: getAbilityPercent(nave), esMiNave: nave.id === socket.id };
       }));
     });
 
@@ -184,12 +192,19 @@ function LocalGame({ setup, progress, attemptId }) {
       onShoot() {
         if (socket.connected) socket.emit("partida:disparar");
       },
+      onAbility() {
+        if (socket.connected) socket.emit("partida:habilidad");
+      },
     });
 
-    socket.on("partida:estado", ({ plazas, proyectiles, enemigos, planeta, fase, motivo, intentoId, nivelId, jefeEnCamino }) => {
+    socket.on("partida:estado", ({ plazas, proyectiles, enemigos, botiquines, planeta, fase, motivo, intentoId, nivelId, jefeEnCamino }) => {
       plazasRef.current = plazas;
       proyectilesRef.current = proyectiles;
       enemigosRef.current = enemigos;
+      botiquinesRef.current = botiquines;
+      setPlazasEnRed(plazas.map(nave => nave && ({
+        ...nave, abilityPercent: getAbilityPercent(nave), esMiNave: nave.id === socket.id,
+      })));
       gameState.planet.hp = planeta.hp;
       gameState.planet.type = planeta.type;
       gameState.phase = fase;
@@ -235,6 +250,7 @@ function LocalGame({ setup, progress, attemptId }) {
       plazasRef.current = [];
       proyectilesRef.current = [];
       enemigosRef.current = [];
+      botiquinesRef.current = [];
       setPlazasEnRed([]);
     });
 
@@ -248,7 +264,7 @@ function LocalGame({ setup, progress, attemptId }) {
       socketRef.current = null;
       audioRef.current = null;
     };
-  }, [gameState, partidaDirecta]);
+  }, [gameState, partidaDirecta, testRole]);
 
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
   const defeatReason = hud.endReason === "planet-destroyed"
@@ -304,7 +320,7 @@ function LocalGame({ setup, progress, attemptId }) {
       let frameId;
 
       function dibujar() {
-        renderer.renderSquad(plazasRef.current, proyectilesRef.current, enemigosRef.current);
+        renderer.renderSquad(plazasRef.current, proyectilesRef.current, enemigosRef.current, botiquinesRef.current);
         frameId = requestAnimationFrame(dibujar);
       }
 

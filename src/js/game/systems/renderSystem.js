@@ -10,6 +10,7 @@ import { ENEMY_SPRITE_SCALE, enemyTypes, shieldTypes, getEnemyBeamBounds } from 
 import { planetTypes } from "../entities/planet.js";
 import { createPlayerEffects } from "./playerEffects.js";
 import { createMedkitView } from "./medkitView.js";
+import { roles } from "../roles.js";
 import { getPlanetLayout, getPlayerLayout, tableroLogico } from "../shipGeometry.js";
 export { getPlayerMuzzle } from "../shipGeometry.js";
 
@@ -261,6 +262,7 @@ function drawPlanet(context, planet, image, board = context.canvas) {
 export function createRenderer(context, playerSpriteUrl, planet) {
   const planetImage = loadImage(planetTypes[planet.type].spriteUrl);
   const playerImage = loadImage(playerSpriteUrl);
+  const playerImages = new Map(Object.entries(roles).map(([role, config]) => [role, loadImage(config.ship)]));
   const playerBulletImage = loadImage(playerBulletSpriteUrl);
   const beamImage = loadImage(dreadnoughtBeamUrl);
   const drawPlayerEffects = createPlayerEffects(loadImage);
@@ -309,10 +311,11 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     medkitView.drawAuras(players);
   }
 
-  function renderSquad(plazas, proyectiles = [], enemigos = []) {
+  function renderSquad(plazas, proyectiles = [], enemigos = [], medkits = []) {
     const { canvas } = context;
     context.clearRect(0, 0, canvas.width, canvas.height);
     drawPlanet(context, planet, planetImage, tableroLogico);
+    medkitView.drawItems(medkits, tableroLogico);
 
     for (const enemigo of enemigos) {
       const beam = getEnemyBeamBounds(enemigo);
@@ -333,9 +336,11 @@ export function createRenderer(context, playerSpriteUrl, planet) {
 
     for (const nave of plazas) {
       if (nave && nave.hp > 0) {
-        drawPlayer(context, nave, playerImage, tableroLogico);
+        drawPlayer(context, nave, playerImages.get(nave.role) ?? playerImage, tableroLogico);
+        drawPlayerEffects(context, nave, getPlayerLayout(tableroLogico, nave));
       }
     }
+    medkitView.drawAuras(new Map(plazas.filter(Boolean).map(nave => [nave.id, nave])), tableroLogico);
   }
 
   return {

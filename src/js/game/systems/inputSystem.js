@@ -52,7 +52,10 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
 
     if (event.code === "KeyE") {
       event.preventDefault();
-      if (!event.repeat) input.abilityRequested = true;
+      if (!event.repeat) {
+        if (handlers.onAbility) handlers.onAbility();
+        else input.abilityRequested = true;
+      }
       return;
     }
 

@@ -12,6 +12,8 @@ import { createLevelBoss, updateEnemies } from "./src/js/game/entities/enemies.j
 import { beamHitsPlayer, entityHitsEnemy, resolveBeamHits, resolveHits } from "./src/js/game/systems/collisionSystem.js";
 import { createPlanet } from "./src/js/game/entities/planetData.js";
 import { createSpawners, updateSpawners } from "./src/js/game/systems/spawnersSystem.js";
+import { activateAbility, updateAbility, isHunterActive, isGuardianActive, HUNTER_ABILITY, SPECIALIST_ABILITY } from "./src/js/game/systems/abilitySystem.js";
+import { dropMedkit, resolveMedkits, touchesMedkitOnBoard } from "./src/js/game/entities/medkit.js";
 
 const app = express();
 const server = createServer(app);
@@ -61,6 +63,8 @@ const direcciones = ["arriba", "abajo", "izquierda", "derecha"];
 const PASOS_POR_SEGUNDO = 30;
 const proyectiles = [];
 const disparosPendientes = new Set();
+const habilidadesPendientes = new Set();
+const botiquines = [];
 let nivel = getLevelConfig(DEFAULT_LEVEL_ID);
 const enemigos = [];
 let generadores = createSpawners(nivel.spawners);
@@ -74,15 +78,17 @@ let jefeEnCamino = false;
 let puntajesIniciales = new Map();
 
 function obtenerEstadoPartida() {
-  return { plazas, proyectiles, enemigos, planeta, fase, motivo, intentoId, nivelId: nivel.id, jefeEnCamino };
+  return { plazas, proyectiles, enemigos, botiquines: botiquines.map(({ x, y, width, height }) => ({ x, y, width, height })), planeta, fase, motivo, intentoId, nivelId: nivel.id, jefeEnCamino };
 }
 
 function reiniciarPartida(nivelId = DEFAULT_LEVEL_ID, conservarPuntajes = false) {
   nivel = getLevelConfig(nivelId);
   enemigos.length = 0;
   proyectiles.length = 0;
+  botiquines.length = 0;
   movimientos.clear();
   disparosPendientes.clear();
+  habilidadesPendientes.clear();
   contactos.clear();
   generadores = createSpawners(nivel.spawners);
   planeta = createPlanet(nivel.planetType);
@@ -111,6 +117,7 @@ function comprobarDerrota() {
   motivo = planeta.hp <= 0 ? "planet-destroyed" : "players-eliminated";
   movimientos.clear();
   disparosPendientes.clear();
+  habilidadesPendientes.clear();
   return true;
 }
 
@@ -120,6 +127,9 @@ setInterval(() => {
   const dt = 1 / PASOS_POR_SEGUNDO;
   const habiaProyectiles = proyectiles.length > 0;
   const habiaEnemigos = enemigos.length > 0;
+  const estadoAnterior = plazas.map(nave => nave && { hp: nave.hp, score: nave.score });
+  const vidaPlanetaAnterior = planeta.hp;
+  let habilidadesActivas = false;
   let huboMovimiento = false;
 
   updateEnemies(enemigos, dt);
@@ -131,6 +141,23 @@ setInterval(() => {
   for (const nave of plazas) {
     if (!nave) continue;
 
+    const estabaActiva = nave.ability.remaining > 0;
+    const estabaRecargando = nave.ability.readyIn > 0;
+    const teniaEfectoCuracion = nave.healFxRemaining > 0;
+    updateAbility(nave, dt);
+    nave.healFxRemaining = Math.max(0, nave.healFxRemaining - dt);
+    if (estabaActiva && nave.ability.remaining === 0) partida.emit("partida:sonido", "habilidad-fin");
+    if (estabaRecargando && nave.ability.readyIn === 0 && nave.hp > 0) partida.emit("partida:sonido", "habilidad-lista");
+    if (habilidadesPendientes.delete(nave.id) && activateAbility(nave)) {
+      if (nave.role === "especialista") {
+        dropMedkit(nave, botiquines, SPECIALIST_ABILITY.dropHealFraction);
+        partida.emit("partida:sonido", "habilidad-especialista");
+      } else {
+        partida.emit("partida:sonido", "habilidad-activar");
+      }
+    }
+    if (nave.ability.readyIn > 0 || estabaRecargando || teniaEfectoCuracion || nave.healFxRemaining > 0) habilidadesActivas = true;
+
     const movimiento = movimientos.get(nave.id);
     if (movimiento && nave.hp > 0) {
       const { x, y } = nave;
@@ -139,16 +166,18 @@ setInterval(() => {
     }
 
     // La bala nueva aparece en la punta de la nave en su posición actual.
-    if (disparosPendientes.delete(nave.id)) {
+    if (disparosPendientes.delete(nave.id) && nave.hp > 0 && !isGuardianActive(nave)) {
       const punta = getPlayerMuzzle(tableroLogico, nave);
-      proyectiles.push(createPlayerBullet(punta, nave.id));
+      const damage = isHunterActive(nave) ? HUNTER_ABILITY.bulletDamage : 1;
+      proyectiles.push(createPlayerBullet(punta, nave.id, damage));
       partida.emit("partida:sonido", "disparo");
     }
   }
 
   const jugadores = new Map(plazas.filter(Boolean).map(nave => [nave.id, nave]));
-  const estadoAnterior = plazas.map(nave => nave && { hp: nave.hp, score: nave.score });
-  const vidaPlanetaAnterior = planeta.hp;
+  if (resolveMedkits(botiquines, jugadores, touchesMedkitOnBoard, SPECIALIST_ABILITY.pickupHealFraction)) {
+    partida.emit("partida:sonido", "curacion");
+  }
   resolveHits(jugadores, enemigos, proyectiles, entityHitsEnemy, contactos, planeta, {
     onPlayerHit: () => partida.emit("partida:sonido", "impacto"),
     onEnemyDestroyed: enemigo => partida.emit("partida:sonido", enemigo.isBoss ? "jefe-muerte" : "enemigo"),
@@ -187,7 +216,7 @@ setInterval(() => {
 
   if (huboMovimiento || habiaProyectiles || proyectiles.length > 0 ||
       habiaEnemigos || enemigos.length > 0 || cambioJugadores ||
-      vidaPlanetaAnterior !== planeta.hp || termino) {
+      vidaPlanetaAnterior !== planeta.hp || habilidadesActivas || termino) {
     partida.emit("partida:estado", obtenerEstadoPartida());
   }
 }, 1000 / PASOS_POR_SEGUNDO);
@@ -214,7 +243,8 @@ partida.on("connection", (socket) => {
   const nave = createPlayerShip(socket.id);
   nave.y = 150 + indice * 120;
   nave.name = `Jugador ${indice + 1}`;
-  nave.role = "cazador";
+  const rol = socket.handshake.auth?.rol;
+  nave.role = ["cazador", "guardian", "especialista"].includes(rol) ? rol : "cazador";
   plazas[indice] = nave;
   puntajesIniciales.set(nave.id, 0);
   socket.emit("partida:estado", obtenerEstadoPartida());
@@ -231,6 +261,10 @@ partida.on("connection", (socket) => {
 
   socket.on("partida:disparar", () => {
     if (fase === "playing" && plazas[indice]?.hp > 0) disparosPendientes.add(socket.id);
+  });
+
+  socket.on("partida:habilidad", () => {
+    if (fase === "playing" && plazas[indice]?.hp > 0) habilidadesPendientes.add(socket.id);
   });
 
   socket.on("partida:reintentar", () => {
@@ -256,6 +290,8 @@ partida.on("connection", (socket) => {
     contactos.delete(socket.id);
     puntajesIniciales.delete(socket.id);
     disparosPendientes.delete(socket.id);
+    habilidadesPendientes.delete(socket.id);
+    for (const botiquin of botiquines) botiquin.contacts.delete(socket.id);
     if (!plazas.some(Boolean)) {
       puntajesIniciales.clear();
       reiniciarPartida();
