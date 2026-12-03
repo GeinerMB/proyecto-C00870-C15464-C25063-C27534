@@ -58,7 +58,13 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
 
     if (event.code === "Space") {
       event.preventDefault();
-      if (!event.repeat) input.pendingShots += 1;
+      if (!event.repeat) {
+        if (handlers.onShoot) {
+          handlers.onShoot();
+        } else {
+          input.pendingShots += 1;
+        }
+      }
       return;
     }
 

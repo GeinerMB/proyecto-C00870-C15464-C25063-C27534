@@ -68,6 +68,11 @@ body:has(.game) {
   height: 100%;
 }
 
+#game-board.game-board-online {
+  object-fit: contain;
+  object-position: left center;
+}
+
 .game-board-notice {
   position: absolute;
   z-index: 2;

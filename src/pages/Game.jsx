@@ -124,6 +124,7 @@ function LocalGame({ setup, progress, attemptId }) {
   const navigate = useNavigate();
   const canvasRef = useRef(null);
   const plazasRef = useRef([]);
+  const proyectilesRef = useRef([]);
   const dialogRef = useRef(null);
   const controllerRef = useRef(null);
   const savedRef = useRef(false);
@@ -157,11 +158,15 @@ function LocalGame({ setup, progress, attemptId }) {
           socket.emit("partida:mover", movimiento);
         }
       },
+      onShoot() {
+        if (socket.connected) socket.emit("partida:disparar");
+      },
     });
 
-    socket.on("partida:posiciones", (plazas) => {
+    socket.on("partida:estado", ({ plazas, proyectiles }) => {
       plazasRef.current = plazas;
-    });
+      proyectilesRef.current = proyectiles;
+    })
 
     socket.on("partida:error", setErrorDeRed);
 
@@ -171,6 +176,7 @@ function LocalGame({ setup, progress, attemptId }) {
 
     socket.on("disconnect", () => {
       plazasRef.current = [];
+      proyectilesRef.current = [];
       setPlazasEnRed([]);
     });
 
@@ -224,7 +230,7 @@ function LocalGame({ setup, progress, attemptId }) {
       let frameId;
 
       function dibujar() {
-        renderer.renderSquad(plazasRef.current);
+        renderer.renderSquad(plazasRef.current, proyectilesRef.current);
         frameId = requestAnimationFrame(dibujar);
       }
 
@@ -336,6 +342,7 @@ function LocalGame({ setup, progress, attemptId }) {
         <canvas
           ref={canvasRef}
           id="game-board"
+          className={partidaDirecta ? "game-board-online" : undefined}
           width="1280"
           height="720"
           tabIndex={0}

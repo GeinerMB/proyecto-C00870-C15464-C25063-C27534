@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { createPlayerShip, moveShip } from "./src/js/game/entities/player.js";
+import { createPlayerBullet, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
+import { getPlayerMuzzle, tableroLogico } from "./src/js/game/shipGeometry.js";
 
 const app = express();
 const server = createServer(app);
@@ -51,24 +53,36 @@ const plazas = Array(4).fill(null);
 const movimientos = new Map();
 const direcciones = ["arriba", "abajo", "izquierda", "derecha"];
 const PASOS_POR_SEGUNDO = 30;
+const proyectiles = [];
+const disparosPendientes = new Set();
 
 setInterval(() => {
+  const dt = 1 / PASOS_POR_SEGUNDO;
+  const habiaProyectiles = proyectiles.length > 0;
   let huboMovimiento = false;
+
+  // Primero avanzan las balas que ya aparecieron en pantalla.
+  updatePlayerBullets(proyectiles, dt, tableroLogico.width);
 
   for (const nave of plazas) {
     if (!nave) continue;
 
     const movimiento = movimientos.get(nave.id);
-    if (!movimiento) continue;
+    if (movimiento) {
+      const { x, y } = nave;
+      moveShip(nave, movimiento, dt);
+      if (nave.x !== x || nave.y !== y) huboMovimiento = true;
+    }
 
-    const { x, y } = nave;
-    moveShip(nave, movimiento, 1 / PASOS_POR_SEGUNDO);
-
-    if (nave.x !== x || nave.y !== y) huboMovimiento = true;
+    // La bala nueva aparece en la punta de la nave en su posición actual.
+    if (disparosPendientes.delete(nave.id)) {
+      const punta = getPlayerMuzzle(tableroLogico, nave);
+      proyectiles.push(createPlayerBullet(punta, nave.id));
+    }
   }
 
-  if (huboMovimiento) {
-    partida.emit("partida:posiciones", plazas);
+  if (huboMovimiento || habiaProyectiles || proyectiles.length > 0) {
+    partida.emit("partida:estado", { plazas, proyectiles });
   }
 }, 1000 / PASOS_POR_SEGUNDO);
 
@@ -101,12 +115,17 @@ partida.on("connection", (socket) => {
     movimientos.set(socket.id, { arriba, abajo, izquierda, derecha });
   });
 
+  socket.on("partida:disparar", () => {
+    if (nave.hp > 0) disparosPendientes.add(socket.id);
+  });
+
   console.log(`${nave.name} conectado: ${socket.id}`);
   publicarEscuadron();
 
   socket.on("disconnect", () => {
     plazas[indice] = null;
     movimientos.delete(socket.id);
+    disparosPendientes.delete(socket.id);
     publicarEscuadron();
   });
 });

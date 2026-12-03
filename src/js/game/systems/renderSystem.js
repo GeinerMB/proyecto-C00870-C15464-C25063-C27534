@@ -5,8 +5,10 @@ import { enemyTypes, shieldTypes, getEnemyBeamBounds } from "../entities/enemies
 import { planetTypes } from "../entities/planet.js";
 import { createPlayerEffects } from "./playerEffects.js";
 import { createMedkitView } from "./medkitView.js";
+import { getPlayerLayout, tableroLogico } from "../shipGeometry.js";
+export { getPlayerMuzzle } from "../shipGeometry.js";
 
-const PLAYER_SPRITE_SCALE = 0.75;
+
 const ENEMY_SPRITE_SCALE = 1.25;
 
 function getEnemyScale(enemy, scaleX, scaleY) {
@@ -18,27 +20,6 @@ function loadImage(url) {
   const image = new Image();
   image.src = url;
   return image;
-}
-
-function getPlayerLayout(canvas, ship) {
-  const viewWidth = canvas.clientWidth;
-  const viewHeight = canvas.clientHeight;
-  if (viewWidth === 0 || viewHeight === 0) return null;
-
-  const scaleX = viewWidth / canvas.width;
-  const scaleY = viewHeight / canvas.height;
-  const shipScale = Math.min(1, scaleX, scaleY) * PLAYER_SPRITE_SCALE;
-
-  const width = ship.width * shipScale;
-  const height = ship.height * shipScale;
-  const progressX = ship.x / (canvas.width - ship.width);
-  const progressY = ship.y / (canvas.height - ship.height);
-
-  // Centro que realmente ocupa la nave en la pantalla.
-  const centerX = progressX * (viewWidth - width) + width / 2;
-  const centerY = progressY * (viewHeight - height) + height / 2;
-
-  return { centerX, centerY, width, height, scaleX, scaleY };
 }
 
 // Comprobar si el rayo del boss toca el sprite del jugador
@@ -72,22 +53,6 @@ function drawPlayer(context, ship, sprite, board = context.canvas) {
   context.rotate(Math.PI / 2);
   context.drawImage(sprite, -width / 2, -height / 2, width, height);
   context.restore();
-}
-
-export function getPlayerMuzzle(canvas, ship) {
-  const layout = getPlayerLayout(canvas, ship);
-  if (!layout) return null;
-
-  // En fighter_ship.svg, el centro está en (24, 24) y la punta en (24, 4.12).
-  // Tras girar la nave 90°, esa distancia apunta hacia la derecha.
-  const noseFraction = (24 - 4.12) / 48;
-  const noseX = layout.centerX + layout.height * noseFraction;
-
-  // El proyectil se mueve en coordenadas internas del canvas.
-  return {
-    x: noseX / layout.scaleX,
-    y: layout.centerY / layout.scaleY,
-  };
 }
 
 function drawEnemy(context, enemy, image, canvas = context.canvas, config = enemyTypes[enemy.type]) {
@@ -363,14 +328,18 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     medkitView.drawAuras(players);
   }
 
-  function renderSquad(plazas) {
+  function renderSquad(plazas, proyectiles = []) {
     const { canvas } = context;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    drawPlanet(context, planet, planetImage);
+    drawPlanet(context, planet, planetImage, tableroLogico);
+
+    for (const proyectil of proyectiles) {
+      drawPlayerBullet(context, proyectil, playerBulletImage);
+    }
 
     for (const nave of plazas) {
       if (nave && nave.hp > 0) {
-        drawPlayer(context, nave, playerImage);
+        drawPlayer(context, nave, playerImage, tableroLogico);
       }
     }
   }
