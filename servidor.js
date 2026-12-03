@@ -2,13 +2,14 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { Server } from "socket.io";
 import { createPlayerShip, moveShip } from "./src/js/game/entities/player.js";
 import { createPlayerBullet, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
 import { getPlayerMuzzle, tableroLogico } from "./src/js/game/shipGeometry.js";
-import { DEFAULT_LEVEL_ID, getLevelConfig } from "./src/js/game/levels.js";
-import { updateEnemies } from "./src/js/game/entities/enemies.js";
-import { entityHitsEnemy, resolveHits } from "./src/js/game/systems/collisionSystem.js";
+import { DEFAULT_LEVEL_ID, getLevelConfig, hasNextLevel } from "./src/js/game/levels.js";
+import { createLevelBoss, updateEnemies } from "./src/js/game/entities/enemies.js";
+import { beamHitsPlayer, entityHitsEnemy, resolveBeamHits, resolveHits } from "./src/js/game/systems/collisionSystem.js";
 import { createPlanet } from "./src/js/game/entities/planetData.js";
 import { createSpawners, updateSpawners } from "./src/js/game/systems/spawnersSystem.js";
 
@@ -60,18 +61,61 @@ const direcciones = ["arriba", "abajo", "izquierda", "derecha"];
 const PASOS_POR_SEGUNDO = 30;
 const proyectiles = [];
 const disparosPendientes = new Set();
-const nivel = getLevelConfig(DEFAULT_LEVEL_ID);
+let nivel = getLevelConfig(DEFAULT_LEVEL_ID);
 const enemigos = [];
 let generadores = createSpawners(nivel.spawners);
 let planeta = createPlanet(nivel.planetType);
 const contactos = new Map();
+let fase = "playing";
+let motivo = null;
+let intentoId = randomUUID();
+let oleadaCompletada = false;
+let jefeEnCamino = false;
+let puntajesIniciales = new Map();
 
 function obtenerEstadoPartida() {
-  return { plazas, proyectiles, enemigos, planeta };
+  return { plazas, proyectiles, enemigos, planeta, fase, motivo, intentoId, nivelId: nivel.id, jefeEnCamino };
+}
+
+function reiniciarPartida(nivelId = DEFAULT_LEVEL_ID, conservarPuntajes = false) {
+  nivel = getLevelConfig(nivelId);
+  enemigos.length = 0;
+  proyectiles.length = 0;
+  movimientos.clear();
+  disparosPendientes.clear();
+  contactos.clear();
+  generadores = createSpawners(nivel.spawners);
+  planeta = createPlanet(nivel.planetType);
+  fase = "playing";
+  motivo = null;
+  intentoId = randomUUID();
+  oleadaCompletada = false;
+  jefeEnCamino = false;
+  for (let i = 0; i < plazas.length; i++) {
+    const anterior = plazas[i];
+    if (!anterior) continue;
+    const nave = createPlayerShip(anterior.id);
+    nave.y = 150 + i * 120;
+    nave.name = anterior.name;
+    nave.role = anterior.role;
+    nave.score = conservarPuntajes ? anterior.score : (puntajesIniciales.get(anterior.id) ?? 0);
+    plazas[i] = nave;
+  }
+  puntajesIniciales = new Map(plazas.filter(Boolean).map(nave => [nave.id, nave.score]));
+}
+
+function comprobarDerrota() {
+  if (fase !== "playing" || !plazas.some(Boolean)) return false;
+  if (planeta.hp > 0 && plazas.some(nave => nave && nave.hp > 0)) return false;
+  fase = "defeat";
+  motivo = planeta.hp <= 0 ? "planet-destroyed" : "players-eliminated";
+  movimientos.clear();
+  disparosPendientes.clear();
+  return true;
 }
 
 setInterval(() => {
-  if (!plazas.some(Boolean)) return;
+  if (!plazas.some(Boolean) || fase !== "playing") return;
 
   const dt = 1 / PASOS_POR_SEGUNDO;
   const habiaProyectiles = proyectiles.length > 0;
@@ -98,13 +142,44 @@ setInterval(() => {
     if (disparosPendientes.delete(nave.id)) {
       const punta = getPlayerMuzzle(tableroLogico, nave);
       proyectiles.push(createPlayerBullet(punta, nave.id));
+      partida.emit("partida:sonido", "disparo");
     }
   }
 
   const jugadores = new Map(plazas.filter(Boolean).map(nave => [nave.id, nave]));
   const estadoAnterior = plazas.map(nave => nave && { hp: nave.hp, score: nave.score });
   const vidaPlanetaAnterior = planeta.hp;
-  resolveHits(jugadores, enemigos, proyectiles, entityHitsEnemy, contactos, planeta);
+  resolveHits(jugadores, enemigos, proyectiles, entityHitsEnemy, contactos, planeta, {
+    onPlayerHit: () => partida.emit("partida:sonido", "impacto"),
+    onEnemyDestroyed: enemigo => partida.emit("partida:sonido", enemigo.isBoss ? "jefe-muerte" : "enemigo"),
+  });
+  resolveBeamHits(jugadores, enemigos, beamHitsPlayer);
+  for (let i = 0; i < plazas.length; i++) {
+    if (plazas[i] && estadoAnterior[i].hp > 0 && plazas[i].hp === 0) {
+      partida.emit("partida:sonido", "explosion-jugador");
+    }
+  }
+  if (vidaPlanetaAnterior > 0 && planeta.hp === 0) {
+    partida.emit("partida:sonido", "explosion-planeta");
+  }
+  let termino = comprobarDerrota();
+  const todosGenerados = generadores.every(generador => generador.spawned >= generador.maxEnemies);
+  if (!termino && !oleadaCompletada && todosGenerados) {
+    jefeEnCamino = enemigos.length > 0;
+    if (enemigos.length === 0) {
+      oleadaCompletada = true;
+      jefeEnCamino = false;
+      enemigos.push(createLevelBoss(nivel.bossType, tableroLogico));
+      partida.emit("partida:sonido", "jefe-aparece");
+    }
+  } else if (!termino && oleadaCompletada && !enemigos.some(enemigo => enemigo.isBoss)) {
+    fase = hasNextLevel(nivel.id) ? "level-complete" : "victory";
+    motivo = fase === "victory" ? "campaign-cleared" : "level-cleared";
+    movimientos.clear();
+    disparosPendientes.clear();
+    termino = true;
+    partida.emit("partida:sonido", "victoria");
+  }
   const cambioJugadores = plazas.some((nave, i) => nave && (
     nave.hp !== estadoAnterior[i].hp || nave.score !== estadoAnterior[i].score
   ));
@@ -112,7 +187,7 @@ setInterval(() => {
 
   if (huboMovimiento || habiaProyectiles || proyectiles.length > 0 ||
       habiaEnemigos || enemigos.length > 0 || cambioJugadores ||
-      vidaPlanetaAnterior !== planeta.hp) {
+      vidaPlanetaAnterior !== planeta.hp || termino) {
     partida.emit("partida:estado", obtenerEstadoPartida());
   }
 }, 1000 / PASOS_POR_SEGUNDO);
@@ -123,6 +198,11 @@ function publicarEscuadron() {
 }
 
 partida.on("connection", (socket) => {
+  if (fase !== "playing") {
+    socket.emit("partida:error", "La partida ha terminado.");
+    socket.disconnect(true);
+    return;
+  }
   const indice = plazas.indexOf(null);
 
   if (indice === -1) {
@@ -136,9 +216,11 @@ partida.on("connection", (socket) => {
   nave.name = `Jugador ${indice + 1}`;
   nave.role = "cazador";
   plazas[indice] = nave;
+  puntajesIniciales.set(nave.id, 0);
   socket.emit("partida:estado", obtenerEstadoPartida());
 
   socket.on("partida:mover", (entrada) => {
+    if (fase !== "playing" || !plazas[indice] || plazas[indice].hp <= 0) return;
     if (!entrada || !direcciones.every((d) => typeof entrada[d] === "boolean")) {
       return;
     }
@@ -148,7 +230,21 @@ partida.on("connection", (socket) => {
   });
 
   socket.on("partida:disparar", () => {
-    if (nave.hp > 0) disparosPendientes.add(socket.id);
+    if (fase === "playing" && plazas[indice]?.hp > 0) disparosPendientes.add(socket.id);
+  });
+
+  socket.on("partida:reintentar", () => {
+    if (fase !== "defeat" || plazas[indice]?.id !== socket.id) return;
+    reiniciarPartida(nivel.id);
+    publicarEscuadron();
+    partida.emit("partida:estado", obtenerEstadoPartida());
+  });
+
+  socket.on("partida:continuar", () => {
+    if (fase !== "level-complete" || plazas[indice]?.id !== socket.id) return;
+    reiniciarPartida(nivel.id + 1, true);
+    publicarEscuadron();
+    partida.emit("partida:estado", obtenerEstadoPartida());
   });
 
   console.log(`${nave.name} conectado: ${socket.id}`);
@@ -158,13 +254,13 @@ partida.on("connection", (socket) => {
     plazas[indice] = null;
     movimientos.delete(socket.id);
     contactos.delete(socket.id);
+    puntajesIniciales.delete(socket.id);
     disparosPendientes.delete(socket.id);
     if (!plazas.some(Boolean)) {
-      enemigos.length = 0;
-      proyectiles.length = 0;
-      generadores = createSpawners(nivel.spawners);
-      planeta = createPlanet(nivel.planetType);
-      contactos.clear();
+      puntajesIniciales.clear();
+      reiniciarPartida();
+    } else if (comprobarDerrota()) {
+      partida.emit("partida:estado", obtenerEstadoPartida());
     }
     publicarEscuadron();
   });

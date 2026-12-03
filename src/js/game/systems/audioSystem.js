@@ -11,6 +11,8 @@ import playerExplotionSfx from "../../../assets/sfx/game/player_explosion.wav";
 import playerHitSfx from "../../../assets/sfx/game/player_hit.mp3";
 import planetExplotionSfx from "../../../assets/sfx/game/planet_explosion.mp3";
 import gameOverVoice from "../../../assets/sfx/HUD/voice_game_over.wav";
+import bossSfx from "../../../assets/sfx/game/boss.mp3";
+import victorySfx from "../../../assets/sfx/game/victory.mp3";
 
 function createSound(sfx) {
   const sound = new Audio(sfx);
@@ -46,6 +48,8 @@ export function createAudioSystem() {
   const guardianHunterAbilityEnd = createSound(guardianHunterAbilityEndSfx);
   const abilityCharged = createSound(abilityChargedSfx);
   const bossDeath = createSound(bossDeathSfx);
+  const bossAppearance = createSound(bossSfx);
+  const victory = createSound(victorySfx);
   const enemyDeaths = [createSound(enemyDeathSfx)];
   const playerExplosion = createSound(playerExplotionSfx);
   const planetExplosion = createSound(planetExplotionSfx);
@@ -86,6 +90,8 @@ export function createAudioSystem() {
         abilityCharged,
         bossBeam,
         bossDeath,
+        bossAppearance,
+        victory,
         ...enemyDeaths,
         playerExplosion,
         planetExplosion,
@@ -105,6 +111,8 @@ export function createAudioSystem() {
     playGuardianHunterAbilityEnd: () => playSound(guardianHunterAbilityEnd),
     playAbilityCharged: () => playSound(abilityCharged),
     playBossDeath: () => playSound(bossDeath),
+    playBossAppearance: () => playSound(bossAppearance),
+    playVictory: () => playSound(victory),
     playEnemyDeath: () => playAvailableSound(enemyDeaths, enemyDeathSfx),
     playPlayerHit: () => playAvailableSound(playerHits, playerHitSfx),
     playPlayerExplosion: () => playSound(playerExplosion),

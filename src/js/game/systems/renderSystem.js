@@ -315,7 +315,16 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     drawPlanet(context, planet, planetImage, tableroLogico);
 
     for (const enemigo of enemigos) {
+      const beam = getEnemyBeamBounds(enemigo);
+      if (beam) drawDreadnoughtBeam(context, enemigo, beam, beamImage);
       drawEnemy(context, enemigo, enemyImages.get(enemigo.type), tableroLogico);
+      if (enemigo.shield?.phase === "active") {
+        const type = enemigo.shield.type;
+        context.save();
+        context.globalAlpha = 0.55;
+        drawEnemy(context, enemigo, shieldImages.get(type), tableroLogico, shieldTypes[type]);
+        context.restore();
+      }
     }
 
     for (const proyectil of proyectiles) {

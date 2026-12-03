@@ -1,6 +1,6 @@
 import { moveShip } from "./entities/player.js";
 import { dropMedkit, resolveMedkits } from "./entities/medkit.js";
-import { createEnemy, enemyTypes, shieldTypes, updateEnemies, getBossBeamAudioTime } from "./entities/enemies.js";
+import { createLevelBoss, updateEnemies, getBossBeamAudioTime } from "./entities/enemies.js";
 import { createPlayerBullet, updatePlayerBullets } from "./entities/playerBullet.js";
 import { createInput } from "./systems/inputSystem.js";
 import { createRenderer, getPlayerMuzzle } from "./systems/renderSystem.js";
@@ -19,37 +19,6 @@ import {
   updateAbility,
   getAbilityPercent,
 } from "./systems/abilitySystem.js";
-
-function spawnLevelBoss(canvas, state) {
-  const bossType = state.level.bossType;
-  const config = enemyTypes[bossType];
-  const spawnY = (canvas.height - config.frameHeight) / 2;
-  const boss = createEnemy(bossType, canvas.width, spawnY);
-  boss.isBoss = true;
-  boss.spriteScale = 1.5;
-  boss.stopX = canvas.width * 0.82;
-
-  if (config.beam) {
-    boss.nextBeamHit = new Map();
-    const marginY = 200;
-    boss.patrol = {
-      positions: [marginY, canvas.height / 2, canvas.height - marginY],
-      from: 1,
-      to: 1,
-      cycle: 0,
-    };
-  }
-
-  if (config.shieldType) {
-    boss.shield = {
-      type: config.shieldType,
-      hp: shieldTypes[config.shieldType].maxHp,
-      phase: "pending",
-    };
-  }
-
-  state.enemies.push(boss);
-}
 
 export function startGame(canvas, state, onHudChange) {
   const context = canvas.getContext("2d");
@@ -193,7 +162,7 @@ export function startGame(canvas, state, onHudChange) {
       if (!state.waveCleared && enemies.length === 0 && allSpawned) {
         state.waveCleared = true;
         state.bossIncoming = false;
-        spawnLevelBoss(canvas, state);
+        state.enemies.push(createLevelBoss(state.level.bossType, canvas));
       }
 
       const activeBossType = state.level.bossType;

@@ -53,6 +53,7 @@ export const enemyTypes = {
     planetDamage: 1, // Cantidad de daño que hace al planeta
   },
   dreadnought: {
+    hitHeight: 80,
     frameWidth: 128,
     frameHeight: 97,
     frameCount: 8, // Cantidad de fotogramas de la animación.
@@ -135,6 +136,22 @@ export function createEnemy(type, spawnX, spawnY) {
     points: config.points,
     planetDamage: config.planetDamage,
   };
+}
+
+export function createLevelBoss(type, board) {
+  const config = enemyTypes[type];
+  const boss = createEnemy(type, board.width, (board.height - config.frameHeight) / 2);
+  boss.isBoss = true;
+  boss.spriteScale = 1.5;
+  boss.stopX = board.width * 0.82;
+  if (config.beam) {
+    boss.nextBeamHit = new Map();
+    boss.patrol = { positions: [200, board.height / 2, board.height - 200], from: 1, to: 1, cycle: 0 };
+  }
+  if (config.shieldType) {
+    boss.shield = { type: config.shieldType, hp: shieldTypes[config.shieldType].maxHp, phase: "pending" };
+  }
+  return boss;
 }
 
 // Actualiza la posición y el tiempo de vida de un enemigo.

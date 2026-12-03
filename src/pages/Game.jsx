@@ -9,6 +9,10 @@ import { saveHighScores } from "../js/game/highScores.js";
 import { createRenderer } from "../js/game/systems/renderSystem.js";
 import { createInput } from "../js/game/systems/inputSystem.js";
 import { startGame } from "../js/game/gameLoop.js";
+import { createAudioSystem } from "../js/game/systems/audioSystem.js";
+import { getBossBeamAudioTime, shieldTypes } from "../js/game/entities/enemies.js";
+import { getLevelConfig } from "../js/game/levels.js";
+import { planetTypes } from "../js/game/entities/planet.js";
 import GameModal from "../components/GameModal.jsx";
 
 
@@ -80,7 +84,7 @@ function PlayerCard({ slot, player }) {
           height="48"
         />
         <div className="game-player-resources">
-          {player ? (
+          {player && player.hp > 0 ? (
             <>
               <ResourceMeter
                 label={`Vida de ${player.name}`}
@@ -99,7 +103,7 @@ function PlayerCard({ slot, player }) {
               )}
             </>
           ) : (
-            <span className="game-player-status">Inactivo</span>
+            <span className="game-player-status">{player ? "Eliminado" : "Inactivo"}</span>
           )}
         </div>
       </div>
@@ -128,6 +132,8 @@ function LocalGame({ setup, progress, attemptId }) {
   const enemigosRef = useRef([]);
   const dialogRef = useRef(null);
   const controllerRef = useRef(null);
+  const socketRef = useRef(null);
+  const audioRef = useRef(null);
   const savedRef = useRef(false);
   const [storageFailed, setStorageFailed] = useState(false);
   const [gameState] = useState(() => createGameState(setup, progress, attemptId));
@@ -142,6 +148,22 @@ function LocalGame({ setup, progress, attemptId }) {
 
     // Socket.IO connection and event handling for direct match
     const socket = io("/partida", { autoConnect: false });
+    const audio = createAudioSystem();
+    socketRef.current = socket;
+    audioRef.current = audio;
+    socket.on("partida:sonido", (sonido) => {
+      const sonidos = {
+        disparo: audio.playPlayerShot,
+        impacto: audio.playPlayerHit,
+        enemigo: audio.playEnemyDeath,
+        "explosion-jugador": audio.playPlayerExplosion,
+        "explosion-planeta": audio.playPlanetExplosion,
+        "jefe-aparece": audio.playBossAppearance,
+        "jefe-muerte": audio.playBossDeath,
+        victoria: audio.playVictory,
+      };
+      sonidos[sonido]?.();
+    });
     socket.on("partida:escuadron", (plazas) => {
       plazasRef.current = plazas;
       setErrorDeRed("");
@@ -164,14 +186,41 @@ function LocalGame({ setup, progress, attemptId }) {
       },
     });
 
-    socket.on("partida:estado", ({ plazas, proyectiles, enemigos, planeta }) => {
+    socket.on("partida:estado", ({ plazas, proyectiles, enemigos, planeta, fase, motivo, intentoId, nivelId, jefeEnCamino }) => {
       plazasRef.current = plazas;
       proyectilesRef.current = proyectiles;
       enemigosRef.current = enemigos;
       gameState.planet.hp = planeta.hp;
-      setHud((anterior) => anterior.planet.hp === planeta.hp ? anterior : {
-        ...anterior,
-        planet: { ...anterior.planet, hp: planeta.hp },
+      gameState.planet.type = planeta.type;
+      gameState.phase = fase;
+      const jefe = enemigos.find(enemigo => enemigo.isBoss);
+      audio.syncBossBeam(fase === "playing" ? getBossBeamAudioTime(jefe) : null);
+      if (gameState.attemptId !== intentoId) {
+        gameState.attemptId = intentoId;
+        savedRef.current = false;
+      }
+      setHud((anterior) => {
+        const boss = jefe ? {
+          type: jefe.type, hp: jefe.hp, maxHp: jefe.maxHp,
+          shield: jefe.shield ? { ...jefe.shield, maxHp: shieldTypes[jefe.shield.type].maxHp } : null,
+        } : null;
+        if (anterior.planet.hp === planeta.hp && anterior.phase === fase &&
+            anterior.levelId === nivelId && anterior.bossIncoming === jefeEnCamino &&
+            anterior.boss?.hp === boss?.hp && anterior.boss?.shield?.hp === boss?.shield?.hp &&
+            anterior.boss?.shield?.phase === boss?.shield?.phase) return anterior;
+        const level = getLevelConfig(nivelId);
+        return {
+          ...anterior,
+          phase: fase,
+          endReason: motivo,
+          players: plazas.filter(Boolean),
+          levelId: nivelId,
+          levelName: level.name,
+          difficulty: level.difficulty,
+          bossIncoming: jefeEnCamino,
+          boss,
+          planet: { ...anterior.planet, type: planeta.type, name: planetTypes[planeta.type].name, hp: planeta.hp },
+        };
       });
     });
 
@@ -182,6 +231,7 @@ function LocalGame({ setup, progress, attemptId }) {
     });
 
     socket.on("disconnect", () => {
+      audio.syncBossBeam(null);
       plazasRef.current = [];
       proyectilesRef.current = [];
       enemigosRef.current = [];
@@ -194,13 +244,17 @@ function LocalGame({ setup, progress, attemptId }) {
       controles.dispose();
       socket.off();
       socket.disconnect();
+      audio.dispose();
+      socketRef.current = null;
+      audioRef.current = null;
     };
   }, [gameState, partidaDirecta]);
 
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
   const defeatReason = hud.endReason === "planet-destroyed"
     ? `El planeta ${hud.planet.name} se quedó sin puntos de vida.`
-    : `La nave de ${activePlayer?.name ?? "tu jugador"} se quedó sin puntos de vida.`;
+    : partidaDirecta ? "Todas las naves del escuadrón fueron eliminadas."
+      : `La nave de ${activePlayer?.name ?? "tu jugador"} se quedó sin puntos de vida.`;
   const paused = hud.phase === "paused";
   const title = {
     paused: "Partida en pausa",
@@ -210,15 +264,27 @@ function LocalGame({ setup, progress, attemptId }) {
   }[hud.phase];
   const description = {
     paused: "Continúa la partida o abandona para volver al inicio.",
-    "level-complete": "Regresa al lobby para preparar el siguiente nivel.",
+    "level-complete": partidaDirecta ? "El escuadrón puede continuar al siguiente nivel." : "Regresa al lobby para preparar el siguiente nivel.",
     defeat: defeatReason,
     victory: `Completaste los ${hud.totalLevels} niveles y salvaste los planetas.`,
   }[hud.phase];
   const continueLabel = hud.phase === "defeat"
     ? "Reintentar"
-    : hud.phase === "victory" ? "Volver al lobby" : "Continuar";
+    : hud.phase === "victory" ? (partidaDirecta ? "Salir" : "Volver al lobby") : "Continuar";
 
   function continueGame() {
+    if (partidaDirecta && hud.phase === "defeat") {
+      socketRef.current?.emit("partida:reintentar");
+      return;
+    }
+    if (partidaDirecta && hud.phase === "level-complete") {
+      socketRef.current?.emit("partida:continuar");
+      return;
+    }
+    if (partidaDirecta && hud.phase === "victory") {
+      navigate("/");
+      return;
+    }
     if (gameState.phase === "paused") {
       controllerRef.current?.resume();
     } else {
@@ -253,7 +319,7 @@ function LocalGame({ setup, progress, attemptId }) {
       controller.stop();
       controllerRef.current = null;
     };
-  }, [gameState, partidaDirecta]);
+  }, [gameState, partidaDirecta, hud.levelId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -261,7 +327,10 @@ function LocalGame({ setup, progress, attemptId }) {
 
     if (hud.phase !== "playing" && !dialog.open) {
       dialog.showModal();
-      if (hud.phase === "defeat") controllerRef.current?.playGameOverVoice();
+      if (hud.phase === "defeat") {
+        if (partidaDirecta) audioRef.current?.playGameOverVoice();
+        else controllerRef.current?.playGameOverVoice();
+      }
     } else if (hud.phase === "playing" && dialog.open) {
       dialog.close();
       canvasRef.current?.focus();
@@ -270,7 +339,7 @@ function LocalGame({ setup, progress, attemptId }) {
     return () => {
       if (dialog.open) dialog.close();
     };
-  }, [hud.phase]);
+  }, [hud.phase, partidaDirecta]);
 
   useEffect(() => {
     if (["defeat", "victory"].includes(hud.phase) && !savedRef.current) {

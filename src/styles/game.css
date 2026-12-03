@@ -306,13 +306,13 @@ body:has(.game) {
   background: var(--dialog-surface);
 }
 
-.game-player-active {
+.game-player-active,
+.game-player-eliminated {
   border-color: var(--button-edge);
   box-shadow: 0 0 0.5rem var(--button-edge);
 }
 
-.game-player-inactive,
-.game-player-eliminated {
+.game-player-inactive {
   filter: grayscale(1);
   opacity: 0.5;
 }

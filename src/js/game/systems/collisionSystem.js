@@ -1,4 +1,4 @@
-import { ENEMY_SPRITE_SCALE, enemyTypes, getEnemyBeamBounds } from "../entities/enemies.js";
+import { ENEMY_SPRITE_SCALE, enemyTypes, shieldTypes, getEnemyBeamBounds } from "../entities/enemies.js";
 import { isGuardianActive } from "./abilitySystem.js";
 import { getPlanetLayout, getPlayerLayout, tableroLogico } from "../shipGeometry.js";
 
@@ -54,8 +54,9 @@ export function bulletHitsEnemy(bullet, enemy) {
   if (config.hitHeight === undefined) return false;
 
   const scale = enemy.spriteScale ?? ENEMY_SPRITE_SCALE;
-  const halfWidth = config.widthOnBoard * scale / 2;
-  const halfHeight = config.hitHeight * scale / 2;
+  const shield = enemy.shield?.phase === "active" ? shieldTypes[enemy.shield.type] : null;
+  const halfWidth = (shield?.frameWidth ?? config.widthOnBoard) * scale / 2;
+  const halfHeight = (shield?.frameHeight ?? config.hitHeight) * scale / 2;
 
   // En el fotograma de 32 px, la bala girada ocupa 9 px a la izquierda,
   // 8 a la derecha y 5 a cada lado de su eje horizontal.
@@ -64,6 +65,14 @@ export function bulletHitsEnemy(bullet, enemy) {
     && bullet.x - 9 * pixelScale < enemy.x + halfWidth
     && bullet.y + 5 * pixelScale > enemy.y - halfHeight
     && bullet.y - 5 * pixelScale < enemy.y + halfHeight;
+}
+
+export function beamHitsPlayer(ship, beam) {
+  const layout = getPlayerLayout(tableroLogico, ship);
+  return layout.centerX - layout.height / 2 < beam.x + beam.width
+    && layout.centerX + layout.height / 2 > beam.x
+    && layout.centerY - layout.width / 2 < beam.y + beam.height
+    && layout.centerY + layout.width / 2 > beam.y;
 }
 
 export function entityHitsEnemy(entity, enemy) {
