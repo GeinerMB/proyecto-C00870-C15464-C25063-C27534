@@ -30,10 +30,12 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
     movement.abajo = pressedKeys.has("KeyS") || pressedKeys.has("ArrowDown");
     movement.izquierda = pressedKeys.has("KeyA") || pressedKeys.has("ArrowLeft");
     movement.derecha = pressedKeys.has("KeyD") || pressedKeys.has("ArrowRight");
+    handlers.onMovementChange?.({ ...movement });
   }
 
   function clearKeys() {
     clearInputState(gameState);
+    handlers.onMovementChange?.({ ...input.movement });
   }
 
   function handleKeyDown(event) {
@@ -50,13 +52,22 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
 
     if (event.code === "KeyE") {
       event.preventDefault();
-      if (!event.repeat) input.abilityRequested = true;
+      if (!event.repeat) {
+        if (handlers.onAbility) handlers.onAbility();
+        else input.abilityRequested = true;
+      }
       return;
     }
 
     if (event.code === "Space") {
       event.preventDefault();
-      if (!event.repeat) input.pendingShots += 1;
+      if (!event.repeat) {
+        if (handlers.onShoot) {
+          handlers.onShoot();
+        } else {
+          input.pendingShots += 1;
+        }
+      }
       return;
     }
 
