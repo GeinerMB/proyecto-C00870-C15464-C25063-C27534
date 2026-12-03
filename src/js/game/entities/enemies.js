@@ -1,12 +1,7 @@
-import scoutImg from "../../../assets/enemies/enemy_sprites/enemy_scout.png"
-import bomberImg from "../../../assets/enemies/enemy_sprites/enemy_bomber.png"
-import fighterImg from "../../../assets/enemies/enemy_sprites/enemy_fighter.png"
-import dreadnoughtImg from "../../../assets/enemies/enemy_sprites/enemy_dreadnought.png";
-import roundShieldImg from "../../../assets/enemies/weapons/dreadnought_shield.png";
+export const ENEMY_SPRITE_SCALE = 1.25;
 
 export const shieldTypes = {
   round: {
-    spriteUrl: roundShieldImg,
     maxHp: 4,
     frameWidth: 128,
     frameHeight: 128,
@@ -19,7 +14,7 @@ export const shieldTypes = {
 // Tipos de enemigos que se pueden generar
 export const enemyTypes = {
   scout: {
-    spriteUrl: scoutImg,
+    hitHeight: 32,
     frameWidth: 64,
     frameHeight: 37,
     frameCount: 6, // Cantidad de fotogramas de la animación.
@@ -32,7 +27,7 @@ export const enemyTypes = {
     planetDamage: 1, // Cantidad de daño que hace al planeta
   },
   bomber: {
-    spriteUrl: bomberImg,
+    hitHeight: 30,
     frameWidth: 64,
     frameHeight: 37,
     frameCount: 6, // Cantidad de fotogramas de la animación.
@@ -45,7 +40,7 @@ export const enemyTypes = {
     planetDamage: 5, // Cantidad de daño que hace al planeta
   },
   fighter: {
-    spriteUrl: fighterImg,
+    hitHeight: 32,
     frameWidth: 64,
     frameHeight: 37,
     frameCount: 6, // Cantidad de fotogramas de la animación.
@@ -58,7 +53,6 @@ export const enemyTypes = {
     planetDamage: 1, // Cantidad de daño que hace al planeta
   },
   dreadnought: {
-    spriteUrl: dreadnoughtImg,
     frameWidth: 128,
     frameHeight: 97,
     frameCount: 8, // Cantidad de fotogramas de la animación.

@@ -1,5 +1,6 @@
-import { enemyTypes, getEnemyBeamBounds } from "../entities/enemies.js";
+import { ENEMY_SPRITE_SCALE, enemyTypes, getEnemyBeamBounds } from "../entities/enemies.js";
 import { isGuardianActive } from "./abilitySystem.js";
+import { getPlanetLayout, getPlayerLayout, tableroLogico } from "../shipGeometry.js";
 
 function damageEnemy(enemy, amount) {
   const shield = enemy.shield;
@@ -48,13 +49,51 @@ export function resolveBeamHits(players, enemies, touchesPlayer) {
   }
 }
 
-export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, planet, events) {
-  function destroyEnemy(index) {
-    const [enemy] = enemies.splice(index, 1);
-    events?.onEnemyDestroyed(enemy);
+export function bulletHitsEnemy(bullet, enemy) {
+  const config = enemyTypes[enemy.type];
+  if (config.hitHeight === undefined) return false;
+
+  const scale = enemy.spriteScale ?? ENEMY_SPRITE_SCALE;
+  const halfWidth = config.widthOnBoard * scale / 2;
+  const halfHeight = config.hitHeight * scale / 2;
+
+  // En el fotograma de 32 px, la bala girada ocupa 9 px a la izquierda,
+  // 8 a la derecha y 5 a cada lado de su eje horizontal.
+  const pixelScale = bullet.size / 32;
+  return bullet.x + 8 * pixelScale > enemy.x - halfWidth
+    && bullet.x - 9 * pixelScale < enemy.x + halfWidth
+    && bullet.y + 5 * pixelScale > enemy.y - halfHeight
+    && bullet.y - 5 * pixelScale < enemy.y + halfHeight;
+}
+
+export function entityHitsEnemy(entity, enemy) {
+  if (entity.kind === "bullet") return bulletHitsEnemy(entity, enemy);
+  const config = enemyTypes[enemy.type];
+  if (config.hitHeight === undefined) return false;
+  const scale = enemy.spriteScale ?? ENEMY_SPRITE_SCALE;
+  const halfWidth = config.widthOnBoard * scale / 2;
+  const halfHeight = config.hitHeight * scale / 2;
+
+  if (entity.kind === "planet") {
+    if (entity.hp <= 0) return false;
+    const planet = getPlanetLayout(tableroLogico);
+    const radius = planet.width / 2;
+    const centerX = planet.x + radius;
+    const centerY = planet.y + radius;
+    const closestX = Math.max(enemy.x - halfWidth, Math.min(centerX, enemy.x + halfWidth));
+    const closestY = Math.max(enemy.y - halfHeight, Math.min(centerY, enemy.y + halfHeight));
+    return Math.hypot(closestX - centerX, closestY - centerY) < radius;
   }
 
-  // Resolver los disparos primero. Una baja ya no puede embestir en este paso.
+  const ship = getPlayerLayout(tableroLogico, entity);
+  return ship.centerX + ship.height / 2 > enemy.x - halfWidth
+    && ship.centerX - ship.height / 2 < enemy.x + halfWidth
+    && ship.centerY + ship.width / 2 > enemy.y - halfHeight
+    && ship.centerY - ship.width / 2 < enemy.y + halfHeight;
+}
+
+export function resolveProjectileHits(enemies, bullets, hitsEnemy, getPlayer, onEnemyDestroyed) {
+  let scoreChanged = false;
   for (let i = bullets.length - 1; i >= 0; i--) {
     const bullet = bullets[i];
     const index = enemies.findIndex(enemy => hitsEnemy(bullet, enemy));
@@ -62,13 +101,29 @@ export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, plan
 
     bullets.splice(i, 1);
     const enemy = enemies[index];
-    damageEnemy(enemy, bullet.damage)
+    damageEnemy(enemy, bullet.damage);
+    if (enemy.hp > 0) continue;
 
-    if (enemy.hp === 0) {
-      destroyEnemy(index);
-      players.get(bullet.ownerId).score += enemy.points;
+    enemies.splice(index, 1);
+    onEnemyDestroyed?.(enemy);
+    const player = getPlayer(bullet.ownerId);
+    if (player) {
+      player.score += enemy.points;
+      scoreChanged = true;
     }
   }
+  return scoreChanged;
+}
+
+export function resolveHits(players, enemies, bullets, hitsEnemy, contacts, planet, events) {
+  function destroyEnemy(index) {
+    const [enemy] = enemies.splice(index, 1);
+    events?.onEnemyDestroyed(enemy);
+  }
+
+  // Resolver los disparos primero. Una baja ya no puede embestir en este paso.
+  resolveProjectileHits(enemies, bullets, hitsEnemy, id => players.get(id),
+    enemy => events?.onEnemyDestroyed(enemy));
 
   for (let i = enemies.length - 1; i >= 0; i--) {
     const enemy = enemies[i];

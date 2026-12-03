@@ -125,6 +125,7 @@ function LocalGame({ setup, progress, attemptId }) {
   const canvasRef = useRef(null);
   const plazasRef = useRef([]);
   const proyectilesRef = useRef([]);
+  const enemigosRef = useRef([]);
   const dialogRef = useRef(null);
   const controllerRef = useRef(null);
   const savedRef = useRef(false);
@@ -163,10 +164,16 @@ function LocalGame({ setup, progress, attemptId }) {
       },
     });
 
-    socket.on("partida:estado", ({ plazas, proyectiles }) => {
+    socket.on("partida:estado", ({ plazas, proyectiles, enemigos, planeta }) => {
       plazasRef.current = plazas;
       proyectilesRef.current = proyectiles;
-    })
+      enemigosRef.current = enemigos;
+      gameState.planet.hp = planeta.hp;
+      setHud((anterior) => anterior.planet.hp === planeta.hp ? anterior : {
+        ...anterior,
+        planet: { ...anterior.planet, hp: planeta.hp },
+      });
+    });
 
     socket.on("partida:error", setErrorDeRed);
 
@@ -177,6 +184,7 @@ function LocalGame({ setup, progress, attemptId }) {
     socket.on("disconnect", () => {
       plazasRef.current = [];
       proyectilesRef.current = [];
+      enemigosRef.current = [];
       setPlazasEnRed([]);
     });
 
@@ -187,7 +195,7 @@ function LocalGame({ setup, progress, attemptId }) {
       socket.off();
       socket.disconnect();
     };
-  }, [partidaDirecta]);
+  }, [gameState, partidaDirecta]);
 
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
   const defeatReason = hud.endReason === "planet-destroyed"
@@ -230,7 +238,7 @@ function LocalGame({ setup, progress, attemptId }) {
       let frameId;
 
       function dibujar() {
-        renderer.renderSquad(plazasRef.current, proyectilesRef.current);
+        renderer.renderSquad(plazasRef.current, proyectilesRef.current, enemigosRef.current);
         frameId = requestAnimationFrame(dibujar);
       }
 
@@ -274,7 +282,8 @@ function LocalGame({ setup, progress, attemptId }) {
   return (
     <section id="game" className="game" aria-labelledby="game-title">
       <h1 id="game-title" className="game-visually-hidden">Defiende {hud.planet.name}</h1>
-      <section className="game-board" aria-labelledby="game-board-title">
+      <div className="game-board-area">
+      <section className={partidaDirecta ? "game-board game-board-network" : "game-board"} aria-labelledby="game-board-title">
         <h2 id="game-board-title" className="game-visually-hidden">Zona de juego</h2>
         <p id="game-board-description" className="game-visually-hidden">
           Nivel {hud.levelId}: protege el planeta {hud.planet.name} de las naves enemigas.
@@ -354,6 +363,7 @@ function LocalGame({ setup, progress, attemptId }) {
           </p>
         </canvas>
       </section>
+      </div>
 
       <section className="game-squad" aria-labelledby="game-squad-title">
         <h2 id="game-squad-title" className="game-visually-hidden">Estado del escuadrón</h2>

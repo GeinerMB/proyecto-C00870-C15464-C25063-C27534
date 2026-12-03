@@ -7,6 +7,21 @@ export const tableroLogico = {
 
 const PLAYER_SPRITE_SCALE = 0.75;
 
+export function getPlanetLayout(canvas) {
+  const viewWidth = canvas.clientWidth;
+  const viewHeight = canvas.clientHeight;
+  if (!viewWidth || !viewHeight) return null;
+  const diameter = Math.min(viewHeight * 0.85, viewWidth * 0.90);
+  const scaleX = viewWidth / canvas.width;
+  const scaleY = viewHeight / canvas.height;
+  return {
+    x: (-0.45 * diameter) / scaleX,
+    y: ((viewHeight - diameter) / 2) / scaleY,
+    width: diameter / scaleX,
+    height: diameter / scaleY,
+  };
+}
+
 export function getPlayerLayout(canvas, ship) {
   const viewWidth = canvas.clientWidth;
   const viewHeight = canvas.clientHeight;
