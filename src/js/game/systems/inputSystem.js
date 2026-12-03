@@ -30,10 +30,12 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
     movement.abajo = pressedKeys.has("KeyS") || pressedKeys.has("ArrowDown");
     movement.izquierda = pressedKeys.has("KeyA") || pressedKeys.has("ArrowLeft");
     movement.derecha = pressedKeys.has("KeyD") || pressedKeys.has("ArrowRight");
+    handlers.onMovementChange?.({ ...movement });
   }
 
   function clearKeys() {
     clearInputState(gameState);
+    handlers.onMovementChange?.({ ...input.movement });
   }
 
   function handleKeyDown(event) {

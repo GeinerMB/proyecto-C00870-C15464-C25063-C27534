@@ -1,12 +1,16 @@
+import { io } from "socket.io-client";
+
 import { useLocation, useNavigate } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import { createGameState, getHudSnapshot } from "../js/game/gameState.js";
 import { roles } from "../js/game/roles.js";
 import { getLobbySession } from "../js/game/gameSession.js";
 import { saveHighScores } from "../js/game/highScores.js";
+import { createRenderer } from "../js/game/systems/renderSystem.js";
+import { createInput } from "../js/game/systems/inputSystem.js";
+import { startGame } from "../js/game/gameLoop.js";
 import GameModal from "../components/GameModal.jsx";
 
-import { startGame } from "../js/game/gameLoop.js";
 
 import fighterShip from "../assets/player/fighter_ship.svg";
 import shieldShip from "../assets/player/shield_ship.svg";
@@ -60,6 +64,7 @@ function PlayerCard({ slot, player }) {
       <header className="game-player-header">
         <h3 id={`game-player-${slot.number}-title`}>
           {player?.name ?? `Jugador ${slot.number}`}
+          {player?.esMiNave && " (tú)"}
         </h3>
         <p className="game-player-score">
           <span className="game-visually-hidden">Puntos: </span>
@@ -118,12 +123,66 @@ export default function Game() {
 function LocalGame({ setup, progress, attemptId }) {
   const navigate = useNavigate();
   const canvasRef = useRef(null);
+  const plazasRef = useRef([]);
   const dialogRef = useRef(null);
   const controllerRef = useRef(null);
   const savedRef = useRef(false);
   const [storageFailed, setStorageFailed] = useState(false);
   const [gameState] = useState(() => createGameState(setup, progress, attemptId));
   const [hud, setHud] = useState(() => getHudSnapshot(gameState));
+
+  const [plazasEnRed, setPlazasEnRed] = useState([]);
+  const [errorDeRed, setErrorDeRed] = useState("");
+  const partidaDirecta = !progress;
+
+  useEffect(() => {
+    if (!partidaDirecta) return;
+
+    // Socket.IO connection and event handling for direct match
+    const socket = io("/partida", { autoConnect: false });
+    socket.on("partida:escuadron", (plazas) => {
+      plazasRef.current = plazas;
+      setErrorDeRed("");
+      setPlazasEnRed(plazas.map((nave) => {
+        if (!nave) return null;
+        return { ...nave, esMiNave: nave.id === socket.id };
+      }));
+    });
+
+
+    // Socket event handlers for receiving squad positions
+    const controles = createInput(canvasRef.current, undefined, {
+      onMovementChange(movimiento) {
+        if (socket.connected) {
+          socket.emit("partida:mover", movimiento);
+        }
+      },
+    });
+
+    socket.on("partida:posiciones", (plazas) => {
+      plazasRef.current = plazas;
+    });
+
+    socket.on("partida:error", setErrorDeRed);
+
+    socket.on("connect_error", () => {
+      setErrorDeRed("No se pudo conectar con el servidor de la partida.");
+    });
+
+    socket.on("disconnect", () => {
+      plazasRef.current = [];
+      setPlazasEnRed([]);
+    });
+
+    socket.connect();
+
+    return () => {
+      controles.dispose();
+      socket.off();
+      socket.disconnect();
+    };
+  }, [partidaDirecta]);
+
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
   const defeatReason = hud.endReason === "planet-destroyed"
     ? `El planeta ${hud.planet.name} se quedó sin puntos de vida.`
@@ -155,14 +214,32 @@ function LocalGame({ setup, progress, attemptId }) {
   }
 
   useEffect(() => {
-    const controller = startGame(canvasRef.current, gameState, setHud);
+    const canvas = canvasRef.current;
+
+    if (partidaDirecta) {
+      const context = canvas.getContext("2d");
+      if (!context) return;
+
+      const renderer = createRenderer(context, roles.cazador.ship, gameState.planet);
+      let frameId;
+
+      function dibujar() {
+        renderer.renderSquad(plazasRef.current);
+        frameId = requestAnimationFrame(dibujar);
+      }
+
+      dibujar();
+      return () => cancelAnimationFrame(frameId);
+    }
+
+    const controller = startGame(canvas, gameState, setHud);
     controllerRef.current = controller;
 
     return () => {
-      controller?.stop();
+      controller.stop();
       controllerRef.current = null;
     };
-  }, [gameState]);
+  }, [gameState, partidaDirecta]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -273,9 +350,10 @@ function LocalGame({ setup, progress, attemptId }) {
 
       <section className="game-squad" aria-labelledby="game-squad-title">
         <h2 id="game-squad-title" className="game-visually-hidden">Estado del escuadrón</h2>
+        {errorDeRed && <p role="alert">{errorDeRed}</p>}
         <ul className="game-squad-list" aria-label="Jugadores del escuadrón">
           {squad.map((slot, index) => {
-            const player = hud.players[index];
+            const player = partidaDirecta ? plazasEnRed[index] : hud.players[index];
 
             return (
               <li key={slot.id}>

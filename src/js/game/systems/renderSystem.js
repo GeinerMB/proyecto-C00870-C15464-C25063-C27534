@@ -363,8 +363,21 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     medkitView.drawAuras(players);
   }
 
+  function renderSquad(plazas) {
+    const { canvas } = context;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    drawPlanet(context, planet, planetImage);
+
+    for (const nave of plazas) {
+      if (nave && nave.hp > 0) {
+        drawPlayer(context, nave, playerImage);
+      }
+    }
+  }
+
   return {
     render,
+    renderSquad,
     touchesMedkit: medkitView.touchesMedkit,
     hitsEnemy: createEnemyHitTest(
       context.canvas, playerImage, playerBulletImage, enemyImages, planetImage, shieldImages
