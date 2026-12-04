@@ -6,10 +6,12 @@ import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { moveShip } from "./src/js/game/entities/player.js";
 import { tryCreatePlayerBullet, updatePlayerCombat, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
+import { updateEnemyBullets } from "./src/js/game/entities/enemyBullet.js";
+import { updateEnemyAttacks } from "./src/js/game/systems/enemyAttackSystem.js";
 import { getPlayerMuzzle, tableroLogico } from "./src/js/game/shipGeometry.js";
 import { hasNextLevel } from "./src/js/game/levels.js";
 import { createLevelBoss, updateEnemies } from "./src/js/game/entities/enemies.js";
-import { beamHitsPlayer, entityHitsEnemy, resolveBeamHits, resolveHits } from "./src/js/game/systems/collisionSystem.js";
+import { beamHitsPlayer, entityHitsEnemy, resolveBeamHits, resolveHits, resolveEnemyBulletHits } from "./src/js/game/systems/collisionSystem.js";
 import { updateSpawners } from "./src/js/game/systems/spawnersSystem.js";
 import {
   activateAbility,
@@ -82,6 +84,7 @@ function obtenerEstadoPartida(sala) {
   return {
     plazas: match.naves,
     proyectiles: match.proyectiles,
+    proyectilesEnemigos: match.proyectilesEnemigos,
     enemigos: match.enemigos,
     botiquines: match.botiquines.map(({ x, y, width, height }) => ({ x, y, width, height })),
     planeta: match.planeta,
@@ -119,6 +122,7 @@ function actualizarPartidaSala(sala) {
 
   const dt = 1 / PASOS_POR_SEGUNDO;
   const habiaProyectiles = match.proyectiles.length > 0;
+  const habiaBalasEnemigas = match.proyectilesEnemigos.length > 0;
   const habiaEnemigos = match.enemigos.length > 0;
   const estadoAnterior = match.naves.map((nave) => nave && { hp: nave.hp, score: nave.score });
   const vidaPlanetaAnterior = match.planeta.hp;
@@ -128,6 +132,7 @@ function actualizarPartidaSala(sala) {
   updateEnemies(match.enemigos, dt);
   updateSpawners(match.generadores, match.enemigos, dt);
   updatePlayerBullets(match.proyectiles, dt, tableroLogico.width);
+  updateEnemyBullets(match.proyectilesEnemigos, dt, tableroLogico);
 
   for (const nave of match.naves) {
     if (!nave) continue;
@@ -150,7 +155,7 @@ function actualizarPartidaSala(sala) {
         emitirASala(sala, "partida:sonido", "habilidad-activar");
       }
     }
-    if (nave.ability.readyIn > 0 || estabaRecargando || teniaEfectoCuracion || nave.healFxRemaining > 0) {
+    if (nave.ability.readyIn > 0 || estabaRecargando || teniaEfectoCuracion || nave.healFxRemaining > 0 || nave.hitFxRemaining > 0) {
       habilidadesActivas = true;
     }
 
@@ -179,6 +184,10 @@ function actualizarPartidaSala(sala) {
   resolveHits(jugadores, match.enemigos, match.proyectiles, entityHitsEnemy, match.contactos, match.planeta, {
     onPlayerHit: () => emitirASala(sala, "partida:sonido", "impacto"),
     onEnemyDestroyed: (enemigo) => emitirASala(sala, "partida:sonido", enemigo.isBoss ? "jefe-muerte" : "enemigo"),
+  });
+  updateEnemyAttacks(match.enemigos, match.proyectilesEnemigos, jugadores, match.planeta, match.nivel.id, dt);
+  resolveEnemyBulletHits(jugadores, match.proyectilesEnemigos, {
+    onPlayerHit: () => emitirASala(sala, "partida:sonido", "impacto"),
   });
   resolveBeamHits(jugadores, match.enemigos, beamHitsPlayer);
 
@@ -218,7 +227,7 @@ function actualizarPartidaSala(sala) {
   ));
   if (cambioJugadores) emitirASala(sala, "partida:escuadron", match.naves);
 
-  if (huboMovimiento || habiaProyectiles || match.proyectiles.length > 0 ||
+  if (huboMovimiento || habiaProyectiles || match.proyectiles.length > 0 || habiaBalasEnemigas || match.proyectilesEnemigos.length > 0 ||
       habiaEnemigos || match.enemigos.length > 0 || cambioJugadores ||
       vidaPlanetaAnterior !== match.planeta.hp || habilidadesActivas || termino) {
     emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));

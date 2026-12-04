@@ -132,6 +132,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
   const canvasRef = useRef(null);
   const plazasRef = useRef([]);
   const proyectilesRef = useRef([]);
+  const enemyBulletsRef = useRef([]);
   const enemigosRef = useRef([]);
   const botiquinesRef = useRef([]);
   const dialogRef = useRef(null);
@@ -214,6 +215,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
     function handleState({
       plazas,
       proyectiles,
+      proyectilesEnemigos = [],
       enemigos,
       botiquines,
       planeta,
@@ -226,6 +228,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
     }) {
       plazasRef.current = plazas;
       proyectilesRef.current = proyectiles;
+      enemyBulletsRef.current = proyectilesEnemigos;
       enemigosRef.current = enemigos;
       botiquinesRef.current = botiquines;
       setNetworkHostId(anfitrionId ?? null);
@@ -310,6 +313,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
       audio.syncBossBeam(null);
       plazasRef.current = [];
       proyectilesRef.current = [];
+      enemyBulletsRef.current = [];
       enemigosRef.current = [];
       botiquinesRef.current = [];
       setPlazasEnRed([]);
@@ -468,7 +472,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
       let frameId;
 
       function dibujar() {
-        renderer.renderSquad(plazasRef.current, proyectilesRef.current, enemigosRef.current, botiquinesRef.current);
+        renderer.renderSquad(plazasRef.current, proyectilesRef.current, enemigosRef.current, botiquinesRef.current, enemyBulletsRef.current);
         frameId = requestAnimationFrame(dibujar);
       }
 

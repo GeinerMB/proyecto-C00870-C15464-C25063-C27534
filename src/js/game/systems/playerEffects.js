@@ -1,6 +1,8 @@
 import rapidFireUrl from "../../../assets/player/effects/rapid_fire.png";
 import shieldActivationUrl from "../../../assets/player/effects/shield_activation.png";
 import invincibilityUrl from "../../../assets/player/effects/invincibility_shield.png";
+import hitUrl from "../../../assets/player/effects/player_hit.png";
+import { combatRules } from "../levels.js";
 import {
   HUNTER_ABILITY,
   GUARDIAN_ABILITY,
@@ -12,9 +14,20 @@ export function createPlayerEffects(loadImage) {
   const rapidFire = loadImage(rapidFireUrl);
   const shieldActivation = loadImage(shieldActivationUrl);
   const invincibility = loadImage(invincibilityUrl);
+  const hit = loadImage(hitUrl);
 
   return function drawPlayerEffects(context, ship, layout) {
     if (!layout || ship.hp <= 0) return;
+
+    if (ship.hitFxRemaining > 0 && hit.complete && hit.naturalWidth) {
+      const frame = Math.min(7, Math.floor((combatRules.hitEffectSeconds - ship.hitFxRemaining) * 20));
+      const { centerX, centerY, scaleX, scaleY, width, height } = layout;
+      context.save();
+      context.scale(1 / scaleX, 1 / scaleY);
+      context.globalAlpha = 0.65;
+      context.drawImage(hit, frame * 64, 0, 64, 64, centerX - width * 0.65, centerY - height * 0.65, width * 1.3, height * 1.3);
+      context.restore();
+    }
 
     let image;
     let frame;

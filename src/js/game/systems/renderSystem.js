@@ -1,4 +1,5 @@
 import playerBulletSpriteUrl from "../../../assets/player/player_bullet.png";
+import enemyBulletSpriteUrl from "../../../assets/enemies/weapons/enemy_bullet.png";
 import dreadnoughtBeamUrl from "../../../assets/enemies/weapons/dreadnought_beam.png";
 import scoutImg from "../../../assets/enemies/enemy_sprites/enemy_scout.png";
 import bomberImg from "../../../assets/enemies/enemy_sprites/enemy_bomber.png";
@@ -105,6 +106,19 @@ function drawPlayerBullet(context, playerBullet, image) {
     frame * frameSize, 0, frameSize, frameSize,
     -size / 2, -size / 2, size, size,
   );
+  context.restore();
+}
+
+function drawEnemyBullet(context, bullet, image) {
+  if (!image.complete || !image.naturalWidth) return;
+  const frameWidth = image.naturalWidth / 4;
+  const frame = Math.floor(bullet.age * 12) % 4;
+  context.save();
+  context.imageSmoothingEnabled = false;
+  context.translate(bullet.x, bullet.y);
+  context.rotate(Math.atan2(bullet.vy, bullet.vx) + Math.PI / 2);
+  context.drawImage(image, frame * frameWidth, 0, frameWidth, image.naturalHeight,
+    -bullet.size / 2, -bullet.size / 2, bullet.size, bullet.size);
   context.restore();
 }
 
@@ -264,6 +278,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
   const playerImage = loadImage(playerSpriteUrl);
   const playerImages = new Map(Object.entries(roles).map(([role, config]) => [role, loadImage(config.ship)]));
   const playerBulletImage = loadImage(playerBulletSpriteUrl);
+  const enemyBulletImage = loadImage(enemyBulletSpriteUrl);
   const beamImage = loadImage(dreadnoughtBeamUrl);
   const drawPlayerEffects = createPlayerEffects(loadImage);
   const medkitView = createMedkitView(context, loadImage, getPlayerLayout);
@@ -275,7 +290,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
   ]);
   const shieldImages = new Map([["round", loadImage(roundShieldImg)]]);
 
-  function render(playerShip, enemies, playerBullets,  medkits, players) {
+  function render(playerShip, enemies, playerBullets, medkits, players, enemyBullets = []) {
     const canvas = context.canvas;
     context.clearRect(0, 0, canvas.width, canvas.height);
     drawPlanet(context, planet, planetImage);
@@ -304,6 +319,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     for (const playerBullet of playerBullets) {
       drawPlayerBullet(context, playerBullet, playerBulletImage);
     }
+    for (const bullet of enemyBullets) drawEnemyBullet(context, bullet, enemyBulletImage);
 
     // Valora que la vida del jugador no sea 0
     if (playerShip.hp > 0) drawPlayer(context, playerShip, playerImage);
@@ -311,7 +327,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     medkitView.drawAuras(players);
   }
 
-  function renderSquad(plazas, proyectiles = [], enemigos = [], medkits = []) {
+  function renderSquad(plazas, proyectiles = [], enemigos = [], medkits = [], enemyBullets = []) {
     const { canvas } = context;
     context.clearRect(0, 0, canvas.width, canvas.height);
     drawPlanet(context, planet, planetImage, tableroLogico);
@@ -333,6 +349,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     for (const proyectil of proyectiles) {
       drawPlayerBullet(context, proyectil, playerBulletImage);
     }
+    for (const bullet of enemyBullets) drawEnemyBullet(context, bullet, enemyBulletImage);
 
     for (const nave of plazas) {
       if (nave && nave.hp > 0) {

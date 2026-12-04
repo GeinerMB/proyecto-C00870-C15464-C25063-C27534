@@ -12,6 +12,8 @@ export function createPlayerShip(id = "one", maxHp = 5) {
     hp: maxHp,
     score: 0,
     shotCooldown: 0,
+    hitCooldown: 0,
+    hitFxRemaining: 0,
     x: 400, // Initial x-coordinate of the ship
     y: 300, // Initial y-coordinate of the ship
     width: 64, // Width of the ship asset

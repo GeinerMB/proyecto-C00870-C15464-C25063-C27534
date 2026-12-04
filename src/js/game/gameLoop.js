@@ -2,10 +2,12 @@ import { moveShip } from "./entities/player.js";
 import { dropMedkit, resolveMedkits } from "./entities/medkit.js";
 import { createLevelBoss, updateEnemies, getBossBeamAudioTime } from "./entities/enemies.js";
 import { tryCreatePlayerBullet, updatePlayerCombat, updatePlayerBullets } from "./entities/playerBullet.js";
+import { updateEnemyBullets } from "./entities/enemyBullet.js";
+import { updateEnemyAttacks } from "./systems/enemyAttackSystem.js";
 import { createInput } from "./systems/inputSystem.js";
 import { createRenderer, getPlayerMuzzle } from "./systems/renderSystem.js";
 import { updateSpawners } from "./systems/spawnersSystem.js";
-import { resolveHits, resolveBeamHits } from "./systems/collisionSystem.js";
+import { resolveHits, resolveBeamHits, resolveEnemyBulletHits } from "./systems/collisionSystem.js";
 import { createAudioSystem } from "./systems/audioSystem.js";
 import { roles } from "./roles.js";
 import { getHudSnapshot, resetLevelState, setGameOutcome } from "./gameState.js";
@@ -59,7 +61,7 @@ export function startGame(canvas, state, onHudChange) {
     frameId = null;
     if (state.phase !== "playing") return;
 
-    const { clock, players, planet, enemies, projectiles, spawners, contacts, medkits } = state;
+    const { clock, players, planet, enemies, projectiles, enemyBullets, spawners, contacts, medkits } = state;
     const deltaTime = clock.previousTime === null
       ? 0
       : Math.min((time - clock.previousTime) / 1000, 0.5);
@@ -131,6 +133,7 @@ export function startGame(canvas, state, onHudChange) {
 
       updateEnemies(enemies, dt);
       updatePlayerBullets(projectiles, dt, canvas.width);
+      updateEnemyBullets(enemyBullets, dt, canvas);
       updateSpawners(spawners, enemies, dt);
 
       if (resolveMedkits(medkits, players, renderer.touchesMedkit, SPECIALIST_ABILITY.pickupHealFraction)) {
@@ -139,6 +142,8 @@ export function startGame(canvas, state, onHudChange) {
       }
 
       resolveHits(players, enemies, projectiles, renderer.hitsEnemy, contacts, planet, collisionEvents);
+      updateEnemyAttacks(enemies, enemyBullets, players, planet, state.levelId, dt, canvas);
+      resolveEnemyBulletHits(players, enemyBullets, collisionEvents, canvas);
       resolveBeamHits(players, enemies, renderer.beamTouchesPlayer);
 
       const allSpawned = spawners.every((spawner) => spawner.spawned >= spawner.maxEnemies);
@@ -203,7 +208,7 @@ export function startGame(canvas, state, onHudChange) {
       onHudChange(getHudSnapshot(state));
     }
 
-    renderer.render(playerShip, enemies, projectiles, medkits, players);
+    renderer.render(playerShip, enemies, projectiles, medkits, players, enemyBullets);
 
     if (state.phase === "playing") {
       scheduleNextFrame();

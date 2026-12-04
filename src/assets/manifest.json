@@ -1,5 +1,17 @@
 {
   "assets": {
+    "enemies/weapons/enemy_bullet.png": {
+      "path": "assets/enemies/weapons/enemy_bullet.png",
+      "frameWidth": 543,
+      "frameHeight": 724,
+      "frames": 4,
+      "fps": 12,
+      "loop": true,
+      "format": "PNG",
+      "transparent": true,
+      "category": "projectile",
+      "notes": "Red-magenta hostile variant of player_bullet.png. Render each source cell at 36 logical pixels; collision radius is 4."
+    },
     "obstacles/asteroid_rock_small.png": {
       "path": "assets/obstacles/asteroid_rock_small.png",
       "frameWidth": 32,

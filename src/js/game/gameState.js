@@ -105,6 +105,7 @@ export function createGameState(
     planet: createPlanet(level.planetType),
     enemies: [],
     projectiles: [],
+    enemyBullets: [],
     medkits: [],
     spawners: createSpawners(level.spawners),
     contacts: new Map(),
@@ -125,6 +126,7 @@ export function resetLevelState(state, targetLevelId = state.levelId) {
   state.planet = createPlanet(level.planetType);
   state.enemies.length = 0;
   state.projectiles.length = 0;
+  state.enemyBullets.length = 0;
   state.medkits.length = 0;
   state.contacts.clear();
   state.spawners.splice(0, state.spawners.length, ...createSpawners(level.spawners));
@@ -137,6 +139,8 @@ export function resetLevelState(state, targetLevelId = state.levelId) {
     player.ability = baseline.ability;
     player.healFxRemaining = 0;
     player.shotCooldown = 0;
+    player.hitCooldown = 0;
+    player.hitFxRemaining = 0;
 
     if (isSameLevelRetry && state.session?.players) {
       const checkpoint = state.session.players.find(({ id }) => id === player.id);

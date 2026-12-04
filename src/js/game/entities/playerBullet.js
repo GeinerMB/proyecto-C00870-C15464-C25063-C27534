@@ -6,6 +6,8 @@ const PROJECTILE_SPEED = 250; // Velocidad del disparo
 
 export function updatePlayerCombat(ship, dt) {
   ship.shotCooldown = Math.max(0, (ship.shotCooldown ?? 0) - dt);
+  ship.hitCooldown = Math.max(0, (ship.hitCooldown ?? 0) - dt);
+  ship.hitFxRemaining = Math.max(0, (ship.hitFxRemaining ?? 0) - dt);
 }
 
 export function tryCreatePlayerBullet(ship, muzzle) {

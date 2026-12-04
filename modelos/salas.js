@@ -128,6 +128,7 @@ export function createMatchState(nivelId = DEFAULT_LEVEL_ID) {
   return {
     movimientos: new Map(),
     proyectiles: [],
+    proyectilesEnemigos: [],
     disparando: new Set(),
     disparosPendientes: new Set(),
     habilidadesPendientes: new Set(),
