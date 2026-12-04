@@ -40,3 +40,9 @@
 .room-entry-error {
   font-weight: 700;
 }
+
+.room-entry-server-error {
+  padding: 0.75rem;
+  border: 1px solid var(--dialog-metal-mid);
+  background: var(--dialog-header-top);
+}

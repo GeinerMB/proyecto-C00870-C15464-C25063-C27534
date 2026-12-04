@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import GameModal from "../components/GameModal.jsx";
 import RoomEntryModal from "../components/RoomEntryModal.jsx";
-import { createGameSession } from "../js/game/gameSession.js";
-import { leaveRoom } from "../js/network/roomSocket.js";
+import { enterRoom, getRoomSocket, leaveRoom } from "../js/network/roomSocket.js";
 import "../styles/home.css";
 
 export default function Home() {
@@ -12,9 +11,15 @@ export default function Home() {
   const selectionRef = useRef(null);
   const entryTriggerRef = useRef(null);
   const [entryMode, setEntryMode] = useState(null);
+  const entryRef = useRef({ generation: 0, pending: false });
 
   useEffect(() => {
     leaveRoom();
+    const tracker = entryRef.current;
+    return () => {
+      tracker.generation++;
+      if (tracker.pending) leaveRoom();
+    };
   }, []);
 
   function openRoomEntry(mode, event) {
@@ -24,14 +29,29 @@ export default function Home() {
   }
 
   function cancelRoomEntry() {
+    entryRef.current.generation++;
+    entryRef.current.pending = false;
+    leaveRoom();
     setEntryMode(null);
     selectionRef.current.showModal();
     entryTriggerRef.current?.focus();
   }
 
-  function prepareRoomRequest(roomRequest) {
-    const session = createGameSession({ name: roomRequest.playerName });
-    navigate("/lobby", { state: { session, roomRequest } });
+  async function prepareRoomRequest(roomRequest) {
+    const request = ++entryRef.current.generation;
+    entryRef.current.pending = true;
+    const response = await enterRoom(crypto.randomUUID(), roomRequest);
+    if (request !== entryRef.current.generation) return { ok: false, cancelled: true };
+    entryRef.current.pending = false;
+    if (!response.ok || !response.sala) return response;
+    const session = {
+      levelId: response.sala.nivelId,
+      localPlayerId: getRoomSocket().id,
+      roomCode: response.sala.codigo,
+      players: response.sala.plazas.filter(Boolean).map(({ id, name, role, score }) => ({ id, name, role, score })),
+    };
+    navigate("/lobby", { state: { session } });
+    return response;
   }
 
   return (
@@ -42,7 +62,7 @@ export default function Home() {
         <nav aria-label="Menú principal">
           <ul className="home_navigation">
             <li>
-              <button type="button" className="home_menu_button" command="show-modal" commandfor="go-to-lobby">
+              <button type="button" className="home_menu_button" command="show-modal" commandfor="go-to-lobby" autoFocus>
                 Jugar
               </button>
             </li>

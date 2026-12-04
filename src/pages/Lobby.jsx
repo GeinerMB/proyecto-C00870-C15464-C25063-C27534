@@ -5,7 +5,6 @@ import { getLevelConfig } from "../js/game/levels.js";
 import { planetTypes } from "../js/game/entities/planet.js";
 import {
   emitWithAck,
-  enterRoom,
   getCachedRoom,
   getRoomSocket,
   leaveRoom,
@@ -104,9 +103,7 @@ function LocalLobby({ locationKey, progress, roomRequest }) {
     socket.on("sala:expulsado", handleExpelled);
     socket.on("sala:partida-iniciada", handleMatchStarted);
 
-    const requestPromise = roomRequest
-      ? enterRoom(locationKey, roomRequest)
-      : syncRoomState();
+    const requestPromise = syncRoomState();
 
     requestPromise.then((response) => {
       if (!active) return;
