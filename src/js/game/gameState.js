@@ -18,6 +18,7 @@ function createInputState() {
       derecha: false,
     },
     pendingShots: 0,
+    shooting: false,
     abilityRequested: false,
   };
 }
@@ -51,6 +52,7 @@ export function clearInputState(state) {
   input.movement.izquierda = false;
   input.movement.derecha = false;
   input.pendingShots = 0;
+  input.shooting = false;
   input.abilityRequested = false;
 }
 
@@ -134,6 +136,7 @@ export function resetLevelState(state, targetLevelId = state.levelId) {
     player.y = baseline.y;
     player.ability = baseline.ability;
     player.healFxRemaining = 0;
+    player.shotCooldown = 0;
 
     if (isSameLevelRetry && state.session?.players) {
       const checkpoint = state.session.players.find(({ id }) => id === player.id);

@@ -1,7 +1,7 @@
 import { moveShip } from "./entities/player.js";
 import { dropMedkit, resolveMedkits } from "./entities/medkit.js";
 import { createLevelBoss, updateEnemies, getBossBeamAudioTime } from "./entities/enemies.js";
-import { createPlayerBullet, updatePlayerBullets } from "./entities/playerBullet.js";
+import { tryCreatePlayerBullet, updatePlayerCombat, updatePlayerBullets } from "./entities/playerBullet.js";
 import { createInput } from "./systems/inputSystem.js";
 import { createRenderer, getPlayerMuzzle } from "./systems/renderSystem.js";
 import { updateSpawners } from "./systems/spawnersSystem.js";
@@ -11,7 +11,6 @@ import { roles } from "./roles.js";
 import { getHudSnapshot, resetLevelState, setGameOutcome } from "./gameState.js";
 import { hasNextLevel } from "./levels.js";
 import {
-  HUNTER_ABILITY,
   SPECIALIST_ABILITY,
   activateAbility,
   isHunterActive,
@@ -20,7 +19,7 @@ import {
   getAbilityPercent,
 } from "./systems/abilitySystem.js";
 
-export function startGame(canvas, state, onHudChange, onActionUnavailable) {
+export function startGame(canvas, state, onHudChange) {
   const context = canvas.getContext("2d");
   if (!context) {
     return { pause() {}, resume() {}, togglePause() {}, restart() {}, stop() {}, playGameOverVoice() {} };
@@ -98,10 +97,9 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
     if (playerShip.hp > 0 && shots > 0 && !isGuardianActive(playerShip)) {
       const muzzle = getPlayerMuzzle(canvas, playerShip);
       if (muzzle) {
-        const damage = isHunterActive(playerShip) ? HUNTER_ABILITY.bulletDamage : 1;
-
-        for (let i = 0; i < shots; i++) {
-          projectiles.push(createPlayerBullet(muzzle, playerShip.id, damage));
+        const bullet = tryCreatePlayerBullet(playerShip, muzzle);
+        if (bullet) {
+          projectiles.push(bullet);
           audio.playPlayerShot();
         }
       }
@@ -112,6 +110,7 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
 
     for (let i = 0; i < steps; i++) {
       for (const ship of players.values()) {
+        updatePlayerCombat(ship, dt);
         ship.healFxRemaining = Math.max(0, ship.healFxRemaining - dt);
       }
 

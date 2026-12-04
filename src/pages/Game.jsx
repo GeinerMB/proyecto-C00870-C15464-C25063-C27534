@@ -197,8 +197,8 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
           socket.emit("partida:mover", movimiento);
         }
       },
-      onShoot() {
-        if (socket.connected) socket.emit("partida:disparar");
+      onFireChange(active, cancel = false) {
+        if (socket.connected) socket.emit("partida:disparar", { active, cancel });
       },
       onAbility() {
         if (socket.connected) socket.emit("partida:habilidad");

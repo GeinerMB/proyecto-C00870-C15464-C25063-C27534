@@ -1,5 +1,7 @@
 export const DEFAULT_LEVEL_ID = 1;
 
+export const combatRules = { playerShotInterval: 0.2 };
+
 export const levels = {
   1: {
     id: 1,

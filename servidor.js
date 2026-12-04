@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { moveShip } from "./src/js/game/entities/player.js";
-import { createPlayerBullet, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
+import { tryCreatePlayerBullet, updatePlayerCombat, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
 import { getPlayerMuzzle, tableroLogico } from "./src/js/game/shipGeometry.js";
 import { hasNextLevel } from "./src/js/game/levels.js";
 import { createLevelBoss, updateEnemies } from "./src/js/game/entities/enemies.js";
@@ -14,9 +14,6 @@ import { updateSpawners } from "./src/js/game/systems/spawnersSystem.js";
 import {
   activateAbility,
   updateAbility,
-  isHunterActive,
-  isGuardianActive,
-  HUNTER_ABILITY,
   SPECIALIST_ABILITY,
 } from "./src/js/game/systems/abilitySystem.js";
 import { dropMedkit, resolveMedkits, touchesMedkitOnBoard } from "./src/js/game/entities/medkit.js";
@@ -107,6 +104,7 @@ function comprobarDerrota(sala) {
   match.motivo = match.planeta.hp <= 0 ? "planet-destroyed" : "players-eliminated";
   match.movimientos.clear();
   match.disparosPendientes.clear();
+  match.disparando.clear();
   match.habilidadesPendientes.clear();
   return true;
 }
@@ -133,6 +131,7 @@ function actualizarPartidaSala(sala) {
 
   for (const nave of match.naves) {
     if (!nave) continue;
+    updatePlayerCombat(nave, dt);
 
     const estabaActiva = nave.ability.remaining > 0;
     const estabaRecargando = nave.ability.readyIn > 0;
@@ -162,11 +161,14 @@ function actualizarPartidaSala(sala) {
       if (nave.x !== x || nave.y !== y) huboMovimiento = true;
     }
 
-    if (match.disparosPendientes.delete(nave.id) && nave.hp > 0 && !isGuardianActive(nave)) {
+    const requestedShot = match.disparosPendientes.delete(nave.id);
+    if (match.disparando.has(nave.id) || requestedShot) {
       const punta = getPlayerMuzzle(tableroLogico, nave);
-      const damage = isHunterActive(nave) ? HUNTER_ABILITY.bulletDamage : 1;
-      match.proyectiles.push(createPlayerBullet(punta, nave.id, damage));
-      emitirASala(sala, "partida:sonido", "disparo");
+      const bullet = tryCreatePlayerBullet(nave, punta);
+      if (bullet) {
+        match.proyectiles.push(bullet);
+        emitirASala(sala, "partida:sonido", "disparo");
+      }
     }
   }
 
@@ -182,6 +184,8 @@ function actualizarPartidaSala(sala) {
 
   for (let i = 0; i < match.naves.length; i++) {
     if (match.naves[i] && estadoAnterior[i]?.hp > 0 && match.naves[i].hp === 0) {
+      match.disparando.delete(match.naves[i].id);
+      match.disparosPendientes.delete(match.naves[i].id);
       emitirASala(sala, "partida:sonido", "explosion-jugador");
     }
   }
@@ -204,6 +208,7 @@ function actualizarPartidaSala(sala) {
     match.motivo = match.fase === "victory" ? "campaign-cleared" : "level-cleared";
     match.movimientos.clear();
     match.disparosPendientes.clear();
+    match.disparando.clear();
     termino = true;
     emitirASala(sala, "partida:sonido", "victoria");
   }
@@ -538,12 +543,20 @@ partida.on("connection", (socket) => {
     match.movimientos.set(socket.id, { arriba, abajo, izquierda, derecha });
   });
 
-  socket.on("partida:disparar", () => {
+  socket.on("partida:disparar", (datos) => {
     const sala = obtenerSalaDelSocket(socket);
     if (!sala || sala.estado !== "playing") return;
     const { partida: match } = sala;
     const nave = match.naves.find((entry) => entry?.id === socket.id);
-    if (match.fase === "playing" && nave?.hp > 0) {
+    if (datos?.active === false) {
+      match.disparando.delete(socket.id);
+      if (datos.cancel === true) match.disparosPendientes.delete(socket.id);
+      return;
+    }
+    if (match.fase === "playing" && nave?.hp > 0 && datos?.active === true) {
+      match.disparando.add(socket.id);
+      match.disparosPendientes.add(socket.id);
+    } else if (match.fase === "playing" && nave?.hp > 0 && datos === undefined) {
       match.disparosPendientes.add(socket.id);
     }
   });

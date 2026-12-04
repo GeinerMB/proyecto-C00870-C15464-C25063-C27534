@@ -108,6 +108,7 @@ function rebindPlayerId(sala, player, newSocketId) {
   if (partida.disparosPendientes.delete(oldId)) {
     partida.disparosPendientes.add(newSocketId);
   }
+  if (partida.disparando.delete(oldId)) partida.disparando.add(newSocketId);
   if (partida.habilidadesPendientes.delete(oldId)) {
     partida.habilidadesPendientes.add(newSocketId);
   }
@@ -127,6 +128,7 @@ export function createMatchState(nivelId = DEFAULT_LEVEL_ID) {
   return {
     movimientos: new Map(),
     proyectiles: [],
+    disparando: new Set(),
     disparosPendientes: new Set(),
     habilidadesPendientes: new Set(),
     botiquines: [],
@@ -518,6 +520,7 @@ export function removePlayerFromRoom(salas, sala, socketId) {
   partida.contactos.delete(socketId);
   partida.puntajesIniciales.delete(socketId);
   partida.disparosPendientes.delete(socketId);
+  partida.disparando.delete(socketId);
   partida.habilidadesPendientes.delete(socketId);
   for (const botiquin of partida.botiquines) {
     botiquin.contacts.delete(socketId);
@@ -546,6 +549,7 @@ export function markPlayerDisconnected(salas, sala, socketId, { graceMs = RECONN
   player.connected = false;
   sala.partida.movimientos.delete(socketId);
   sala.partida.disparosPendientes.delete(socketId);
+  sala.partida.disparando.delete(socketId);
   sala.partida.habilidadesPendientes.delete(socketId);
 
   let hostChanged = false;
