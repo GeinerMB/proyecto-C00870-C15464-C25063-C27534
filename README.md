@@ -233,10 +233,10 @@ humanas; la lógica se comparte entre el servidor y el modo local.
 | Velocidad de bala enemiga | 180 px/s | 200 px/s | 220 px/s |
 | Daño de bala enemiga | 0,5 | 0,5 | 0,5 |
 | Balas por descarga del jefe | 5 | 7 | 9 |
-| Intervalo de descarga del jefe | 1,4 s | 1,2 s | 1 s |
+| Intervalo de descarga del jefe | 1 s | 0,85 s | 0,7 s |
 | Vida del escudo | 18 | 26 | 34 |
 | Vida del casco | 18 | 24 | 30 |
-| Daño para interrumpir | 4 | 5 | 6 |
+| Daño para interrumpir | 6 | 8 | 10 |
 | Carga del rayo | 6 s | 6 s | 6 s |
 | Daño del rayo al planeta | 25 | 40 | 100 |
 
@@ -244,6 +244,8 @@ humanas; la lógica se comparte entre el servidor y el modo local.
   servidor comprueba el cooldown; enviar eventos repetidos no lo acelera.
   Soltar Espacio detiene la ráfaga; perder foco, abrir el menú, morir o
   desconectarse limpia el disparo. La habilidad del Cazador conserva su daño doble.
+- La habilidad del Cazador aumenta la velocidad un 25 % durante 4 s. Después
+  recarga durante 8 s, de modo que hay 12 s entre activaciones.
 - Las balas enemigas son magenta, viajan en línea recta y solo colisionan con
   jugadores. No dañan al planeta. Las naves normales conservan su recorrido y
   su daño al llegar al planeta. Sus disparos apuntan al lanzar, sin perseguir.
@@ -266,8 +268,17 @@ humanas; la lógica se comparte entre el servidor y el modo local.
 - Casco, escudo y umbral se multiplican por `1 + 0.5 * (jugadores - 1)` y se
   redondean hacia arriba al aparecer el jefe, con entre 1 y 4 participantes.
   No cambian si alguien muere durante esa pelea.
-- Nivel, aviso del jefe y carga del rayo están en la franja superior, fuera del
-  tablero, para no cubrir la nave ni las trayectorias.
+- Los avisos de nivel y jefe vuelven a sus posiciones sobre el tablero con
+  opacidad máxima del 80 % y sin interceptar los controles. El aviso de nivel
+  conserva su animación de 3 s y respeta la preferencia de movimiento reducido.
+- La vida y el escudo siguen al jefe justo encima de su nave. Al cargar el rayo,
+  aparece energía creciente en el cañón; no se muestran contadores de daño ni
+  de tiempo. Los lectores de pantalla conservan los medidores y la fase del jefe.
+- El nivel 2 genera 65 enemigos: 48 exploradores, 12 cazas y 5 bombarderos. Cada
+  generador de exploradores crea 6 naves y conserva su intervalo anterior. Con
+  pasos de simulación de 1/30 s, la última aparición pasa de unos 105,7 s a
+  50,6 s. Ese tiempo no incluye eliminar a los enemigos restantes ni al jefe.
+  Al reducir la cantidad de enemigos también se reducen los puntos disponibles.
 
 ### Integración y comprobaciones
 
@@ -285,7 +296,9 @@ sin datos como disparo individual, sometido al mismo cooldown.
 Para probar, compilar e iniciar con `npm.cmd run build` y `npm.cmd start`.
 Abrir el juego desde dos navegadores o computadoras, crear una sala y unirse
 con el código. Comprobar disparo sostenido, liberación al cambiar de ventana,
-impactos de medio punto, protección del Guardián y avisos fuera del tablero.
+impactos de medio punto, protección del Guardián y avisos al 80 % sobre el tablero.
+Comprobar que los medidores sigan al jefe durante su patrulla, que la carga sea
+visible en el cañón y que los patrones aceleren con cada nivel.
 Repetir con un código inexistente: debe permanecer en el modal con el error.
 El modo local se prueba entrando directamente a `#/lobby`.
 
@@ -299,7 +312,7 @@ comprueba reglas y tiempos; la dificultad percibida requiere partidas humanas.
 `src/assets/enemies/weapons/enemy_bullet.png` es una variante generada con la
 herramienta integrada imagegen, tomando `player/player_bullet.png` como referencia.
 El PNG tiene transparencia y cuatro celdas de 543 × 724 px; el renderer adapta
-cada celda a 36 píxeles lógicos, con radio de colisión 4. Los originales se conservan.
+cada celda a 40 píxeles lógicos, con radio de colisión 4. Los originales se conservan.
 Prompt de la variante: «Create a red-magenta hostile sibling of the referenced
 player bullet sheet, bright pale centers, crisp pixel art, four evenly spaced
 animation frames in one horizontal row, equal transparent cells, centered upward
