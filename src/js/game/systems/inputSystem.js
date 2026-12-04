@@ -1,98 +1,144 @@
-// Define las teclas válidas para mover al jugador
+import { clearInputState } from "../gameState.js";
+
+// Define las teclas válidas para mover al jugador.
 const movementKeys = new Set([
   "KeyW", "KeyA", "KeyS", "KeyD",
   "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight",
 ]);
 
-// Crea el controlador de entrada asociado al canvas del juego.
-export function createInput(canvas, isPlayerAlive, onActionUnavailable) {
-  // Guarda las teclas actualmente presionadas
-  const pressedKeys = new Set();
-  // Guarda la cantidad de disparos pendientes de procesar.
-  let pendingShots = 0;
+function createFallbackState() {
+  return {
+    phase: "playing",
+    clock: { previousTime: null },
+    input: {
+      enabled: true,
+      pressedKeys: new Set(),
+      movement: { arriba: false, abajo: false, izquierda: false, derecha: false },
+      pendingShots: 0,
+      abilityRequested: false,
+    },
+  };
+}
 
-  // Registra una tecla de movimiento mientras no se usen combinaciones especiales.
+// Crea el controlador de eventos y entrada asociado al canvas y al estado único del juego.
+export function createInput(canvas, gameState = createFallbackState(), handlers = {}) {
+  const { input } = gameState;
+
+  function syncMovement() {
+    const { pressedKeys, movement } = input;
+    movement.arriba = pressedKeys.has("KeyW") || pressedKeys.has("ArrowUp");
+    movement.abajo = pressedKeys.has("KeyS") || pressedKeys.has("ArrowDown");
+    movement.izquierda = pressedKeys.has("KeyA") || pressedKeys.has("ArrowLeft");
+    movement.derecha = pressedKeys.has("KeyD") || pressedKeys.has("ArrowRight");
+    handlers.onMovementChange?.({ ...movement });
+  }
+
+  function clearKeys() {
+    clearInputState(gameState);
+    handlers.onMovementChange?.({ ...input.movement });
+  }
+
   function handleKeyDown(event) {
-    // Comprueba si la tecla presionada corresponde al disparo.
-    if (event.code === "Space") {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
-
-      if (!isPlayerAlive()) {
-        const isInteractiveTarget = typeof event.target?.closest === "function"
-          && Boolean(event.target.closest("button, a, input, select, textarea, summary"));
-        if (event.target !== canvas && isInteractiveTarget) return;
-
+    if (event.code === "Escape" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (handlers.onEscape) {
         event.preventDefault();
-        if (!event.repeat) onActionUnavailable("shoot");
-        return;
+        if (!event.repeat) handlers.onEscape();
       }
-
-      // Solo permite disparar cuando el evento proviene del canvas.
-      if (event.target !== canvas) return;
-
-      event.preventDefault();
-
-      // Solo registra un disparo por pulsación. Ignora los eventos repetidos.
-      if (!event.repeat) pendingShots++;
       return;
     }
-    
-    // Ignora las teclas que no sirven para mover al jugador.
-    if (!movementKeys.has(event.code)) return;
-    // Ignora combinaciones realizadas con Alt, Ctrl o Meta.
+
+    if (!input.enabled || gameState.phase !== "playing" || event.target !== canvas) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
 
-    // Evita la acción predeterminada de la tecla y la registra como presionada.
-    event.preventDefault();
-    if (!isPlayerAlive()) {
-      if (!event.repeat) onActionUnavailable("move");
+    if (event.code === "KeyE") {
+      event.preventDefault();
+      if (!event.repeat) {
+        if (handlers.onAbility) handlers.onAbility();
+        else input.abilityRequested = true;
+      }
       return;
     }
 
-    pressedKeys.add(event.code);
+    if (event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat) {
+        if (handlers.onShoot) {
+          handlers.onShoot();
+        } else {
+          input.pendingShots += 1;
+        }
+      }
+      return;
+    }
+
+    if (!movementKeys.has(event.code)) return;
+
+    event.preventDefault();
+    input.pressedKeys.add(event.code);
+    syncMovement();
   }
 
-  // Elimina la tecla cuando el usuario la suelta.
   function handleKeyUp(event) {
-    pressedKeys.delete(event.code);
+    if (input.pressedKeys.delete(event.code)) {
+      syncMovement();
+    }
   }
 
-  // Limpia todas las teclas al perder el foco de la ventana.
-  function clearKeys() {
-    pressedKeys.clear();
-    pendingShots = 0;
+  function handlePointerDown() {
+    if (gameState.phase === "playing") {
+      canvas.focus();
+    }
   }
 
-  // Registra los eventos de teclado y pérdida de foco en la ventana.
-  window.addEventListener("keydown", handleKeyDown);
-  window.addEventListener("keyup", handleKeyUp);
-  window.addEventListener("blur", clearKeys);
+  function handleVisibilityChange() {
+    if (!document.hidden) return;
 
-  // Construye el estado actual del movimiento.
+    clearKeys();
+    if (gameState.clock) {
+      gameState.clock.previousTime = null;
+    }
+    handlers.onVisibilityHidden?.();
+  }
+
+  function setEnabled(value) {
+    input.enabled = Boolean(value);
+    clearKeys();
+  }
+
   function readMovement() {
-    return {
-      arriba: pressedKeys.has("KeyW") || pressedKeys.has("ArrowUp"),
-      abajo: pressedKeys.has("KeyS") || pressedKeys.has("ArrowDown"),
-      izquierda: pressedKeys.has("KeyA") || pressedKeys.has("ArrowLeft"),
-      derecha: pressedKeys.has("KeyD") || pressedKeys.has("ArrowRight"),
-    };
+    return { ...input.movement };
   }
 
-  // Obtiene y consume los disparos pendientes.
   function consumeShots() {
-    const shots = pendingShots;
-    pendingShots = 0;
+    const shots = input.pendingShots;
+    input.pendingShots = 0;
     return shots;
   }
 
-  // Elimina los eventos registrados por este controlador.
+  function consumeAbility() {
+    const requested = input.abilityRequested;
+    input.abilityRequested = false;
+    return requested;
+  }
+
+  // Registra todos los gestores de eventos del juego mediante addEventListener.
+  window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("keyup", handleKeyUp);
+  window.addEventListener("blur", clearKeys);
+  canvas.addEventListener("blur", clearKeys);
+  canvas.addEventListener("pointerdown", handlePointerDown);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+
+  // Elimina todos los gestores de eventos y limpia las entradas al salir del nivel.
   function dispose() {
     window.removeEventListener("keydown", handleKeyDown);
     window.removeEventListener("keyup", handleKeyUp);
     window.removeEventListener("blur", clearKeys);
+    canvas.removeEventListener("blur", clearKeys);
+    canvas.removeEventListener("pointerdown", handlePointerDown);
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    clearKeys();
   }
 
-  // Expone las funciones necesarias para consultar movimiento,
-  // procesar disparos y limpiar los eventos al destruir el sistema.
-  return { readMovement, consumeShots, dispose };
+  return { readMovement, consumeShots, consumeAbility, setEnabled, dispose };
 }

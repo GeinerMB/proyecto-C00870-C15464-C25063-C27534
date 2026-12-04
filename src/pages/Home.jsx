@@ -1,10 +1,38 @@
 import { useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
 
 import GameModal from "../components/GameModal.jsx";
+import RoomEntryModal from "../components/RoomEntryModal.jsx";
+import { createGameSession } from "../js/game/gameSession.js";
+import { leaveRoom } from "../js/network/roomSocket.js";
 import "../styles/home.css";
 
 export default function Home() {
   const navigate = useNavigate();
+  const selectionRef = useRef(null);
+  const entryTriggerRef = useRef(null);
+  const [entryMode, setEntryMode] = useState(null);
+
+  useEffect(() => {
+    leaveRoom();
+  }, []);
+
+  function openRoomEntry(mode, event) {
+    entryTriggerRef.current = event.currentTarget;
+    selectionRef.current.close();
+    setEntryMode(mode);
+  }
+
+  function cancelRoomEntry() {
+    setEntryMode(null);
+    selectionRef.current.showModal();
+    entryTriggerRef.current?.focus();
+  }
+
+  function prepareRoomRequest(roomRequest) {
+    const session = createGameSession({ name: roomRequest.playerName });
+    navigate("/lobby", { state: { session, roomRequest } });
+  }
 
   return (
     <>
@@ -63,16 +91,17 @@ export default function Home() {
 
       <GameModal
         id="go-to-lobby"
+        dialogRef={selectionRef}
         title="Comenzar partida"
         description="Selecciona una opción para continuar."
         actions={
           <>
-            <button type="button" onClick={() => navigate("/lobby")}>
-              Hostear partida
+            <button type="button" onClick={(event) => openRoomEntry("create", event)}>
+              Crear sala
             </button>
 
-            <button type="button" onClick={() => navigate("/lobby")}>
-              Unirse a partida
+            <button type="button" onClick={(event) => openRoomEntry("join", event)}>
+              Unirse a una sala
             </button>
 
             <button type="button" command="close" commandfor="go-to-lobby">
@@ -82,9 +111,17 @@ export default function Home() {
         }
       >
         <p className="game-modal__question">
-          ¿Deseas hostear una partida o unirte a una ya existente?
+          ¿Deseas crear una sala o unirte a una ya existente?
         </p>
       </GameModal>
+      {entryMode && (
+        <RoomEntryModal
+          key={entryMode}
+          mode={entryMode}
+          onContinue={prepareRoomRequest}
+          onCancel={cancelRoomEntry}
+        />
+      )}
     </>
   );
 }

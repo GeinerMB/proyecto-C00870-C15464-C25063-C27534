@@ -1,10 +1,19 @@
-import { enemyTypes, shieldTypes, getEnemyBeamBounds } from "../entities/enemies.js";
-import { planetTypes } from "../entities/planet.js";
 import playerBulletSpriteUrl from "../../../assets/player/player_bullet.png";
 import dreadnoughtBeamUrl from "../../../assets/enemies/weapons/dreadnought_beam.png";
+import scoutImg from "../../../assets/enemies/enemy_sprites/enemy_scout.png";
+import bomberImg from "../../../assets/enemies/enemy_sprites/enemy_bomber.png";
+import fighterImg from "../../../assets/enemies/enemy_sprites/enemy_fighter.png";
+import dreadnoughtImg from "../../../assets/enemies/enemy_sprites/enemy_dreadnought.png";
+import roundShieldImg from "../../../assets/enemies/weapons/dreadnought_shield.png";
 
-const PLAYER_SPRITE_SCALE = 0.75;
-const ENEMY_SPRITE_SCALE = 1.25;
+import { ENEMY_SPRITE_SCALE, enemyTypes, shieldTypes, getEnemyBeamBounds } from "../entities/enemies.js";
+import { planetTypes } from "../entities/planet.js";
+import { createPlayerEffects } from "./playerEffects.js";
+import { createMedkitView } from "./medkitView.js";
+import { roles } from "../roles.js";
+import { getPlanetLayout, getPlayerLayout, tableroLogico } from "../shipGeometry.js";
+export { getPlayerMuzzle } from "../shipGeometry.js";
+
 
 function getEnemyScale(enemy, scaleX, scaleY) {
   const spriteScale = enemy.spriteScale ?? ENEMY_SPRITE_SCALE;
@@ -15,27 +24,6 @@ function loadImage(url) {
   const image = new Image();
   image.src = url;
   return image;
-}
-
-function getPlayerLayout(canvas, ship) {
-  const viewWidth = canvas.clientWidth;
-  const viewHeight = canvas.clientHeight;
-  if (viewWidth === 0 || viewHeight === 0) return null;
-
-  const scaleX = viewWidth / canvas.width;
-  const scaleY = viewHeight / canvas.height;
-  const shipScale = Math.min(1, scaleX, scaleY) * PLAYER_SPRITE_SCALE;
-
-  const width = ship.width * shipScale;
-  const height = ship.height * shipScale;
-  const progressX = ship.x / (canvas.width - ship.width);
-  const progressY = ship.y / (canvas.height - ship.height);
-
-  // Centro que realmente ocupa la nave en la pantalla.
-  const centerX = progressX * (viewWidth - width) + width / 2;
-  const centerY = progressY * (viewHeight - height) + height / 2;
-
-  return { centerX, centerY, width, height, scaleX, scaleY };
 }
 
 // Comprobar si el rayo del boss toca el sprite del jugador
@@ -69,22 +57,6 @@ function drawPlayer(context, ship, sprite, board = context.canvas) {
   context.rotate(Math.PI / 2);
   context.drawImage(sprite, -width / 2, -height / 2, width, height);
   context.restore();
-}
-
-export function getPlayerMuzzle(canvas, ship) {
-  const layout = getPlayerLayout(canvas, ship);
-  if (!layout) return null;
-
-  // En fighter_ship.svg, el centro está en (24, 24) y la punta en (24, 4.12).
-  // Tras girar la nave 90°, esa distancia apunta hacia la derecha.
-  const noseFraction = (24 - 4.12) / 48;
-  const noseX = layout.centerX + layout.height * noseFraction;
-
-  // El proyectil se mueve en coordenadas internas del canvas.
-  return {
-    x: noseX / layout.scaleX,
-    y: layout.centerY / layout.scaleY,
-  };
 }
 
 function drawEnemy(context, enemy, image, canvas = context.canvas, config = enemyTypes[enemy.type]) {
@@ -268,25 +240,6 @@ function createEnemyHitTest(board, playerImage, bulletImage, enemyImages, planet
   };
 }
 
-function getPlanetLayout(canvas) {
-  const viewWidth = canvas.clientWidth;
-  const viewHeight = canvas.clientHeight;
-  if (!viewWidth || !viewHeight) return null;
-
-  // Modifica el tamaño del planeta
-  const diameter = Math.min(viewHeight * 0.85, viewWidth * 0.90);
-
-  const scaleX = viewWidth / canvas.width;
-  const scaleY = viewHeight / canvas.height;
-
-  return {
-    x: (-0.45 * diameter) / scaleX, // Modifica su ubicación en x
-    y: ((viewHeight - diameter) / 2) / scaleY,
-    width: diameter / scaleX,
-    height: diameter / scaleY,
-  };
-}
-
 function drawPlanet(context, planet, image, board = context.canvas) {
   if (planet.hp <= 0) return;
   if (!image.complete || !image.naturalWidth) return;
@@ -309,23 +262,24 @@ function drawPlanet(context, planet, image, board = context.canvas) {
 export function createRenderer(context, playerSpriteUrl, planet) {
   const planetImage = loadImage(planetTypes[planet.type].spriteUrl);
   const playerImage = loadImage(playerSpriteUrl);
+  const playerImages = new Map(Object.entries(roles).map(([role, config]) => [role, loadImage(config.ship)]));
   const playerBulletImage = loadImage(playerBulletSpriteUrl);
   const beamImage = loadImage(dreadnoughtBeamUrl);
-  const enemyImages = new Map();
-  const shieldImages = new Map();
+  const drawPlayerEffects = createPlayerEffects(loadImage);
+  const medkitView = createMedkitView(context, loadImage, getPlayerLayout);
+  const enemyImages = new Map([
+    ["scout", loadImage(scoutImg)],
+    ["bomber", loadImage(bomberImg)],
+    ["fighter", loadImage(fighterImg)],
+    ["dreadnought", loadImage(dreadnoughtImg)],
+  ]);
+  const shieldImages = new Map([["round", loadImage(roundShieldImg)]]);
 
-  for (const [type, config] of Object.entries(enemyTypes)) {
-    enemyImages.set(type, loadImage(config.spriteUrl));
-  }
-
-  for (const [type, config] of Object.entries(shieldTypes)) {
-    shieldImages.set(type, loadImage(config.spriteUrl));
-  }
-
-  function render(playerShip, enemies, playerBullets) {
+  function render(playerShip, enemies, playerBullets,  medkits, players) {
     const canvas = context.canvas;
     context.clearRect(0, 0, canvas.width, canvas.height);
     drawPlanet(context, planet, planetImage);
+    medkitView.drawItems(medkits);
 
     for (let i = enemies.length - 1; i >= 0; i--) {
       const enemy = enemies[i];
@@ -353,11 +307,46 @@ export function createRenderer(context, playerSpriteUrl, planet) {
 
     // Valora que la vida del jugador no sea 0
     if (playerShip.hp > 0) drawPlayer(context, playerShip, playerImage);
+    drawPlayerEffects(context, playerShip, getPlayerLayout(canvas, playerShip));
+    medkitView.drawAuras(players);
+  }
 
+  function renderSquad(plazas, proyectiles = [], enemigos = [], medkits = []) {
+    const { canvas } = context;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    drawPlanet(context, planet, planetImage, tableroLogico);
+    medkitView.drawItems(medkits, tableroLogico);
+
+    for (const enemigo of enemigos) {
+      const beam = getEnemyBeamBounds(enemigo);
+      if (beam) drawDreadnoughtBeam(context, enemigo, beam, beamImage);
+      drawEnemy(context, enemigo, enemyImages.get(enemigo.type), tableroLogico);
+      if (enemigo.shield?.phase === "active") {
+        const type = enemigo.shield.type;
+        context.save();
+        context.globalAlpha = 0.55;
+        drawEnemy(context, enemigo, shieldImages.get(type), tableroLogico, shieldTypes[type]);
+        context.restore();
+      }
+    }
+
+    for (const proyectil of proyectiles) {
+      drawPlayerBullet(context, proyectil, playerBulletImage);
+    }
+
+    for (const nave of plazas) {
+      if (nave && nave.hp > 0) {
+        drawPlayer(context, nave, playerImages.get(nave.role) ?? playerImage, tableroLogico);
+        drawPlayerEffects(context, nave, getPlayerLayout(tableroLogico, nave));
+      }
+    }
+    medkitView.drawAuras(new Map(plazas.filter(Boolean).map(nave => [nave.id, nave])), tableroLogico);
   }
 
   return {
     render,
+    renderSquad,
+    touchesMedkit: medkitView.touchesMedkit,
     hitsEnemy: createEnemyHitTest(
       context.canvas, playerImage, playerBulletImage, enemyImages, planetImage, shieldImages
     ),

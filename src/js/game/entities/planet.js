@@ -3,16 +3,13 @@ import marsUrl from "../../../assets/planets/planet_mars_sprites.png"
 import iceUrl from "../../../assets/planets/planet_ice_sprites.png"
 import gasUrl from "../../../assets/planets/planet_gas_sprites.png"
 import islandUrl from "../../../assets/planets/planet_island_sprites.png"
+import { planetData } from "./planetData.js";
+export { createPlanet } from "./planetData.js";
 
 export const planetTypes = {
-  earth:  { name: "Tierra", spriteUrl: earthUrl,  maxHp: 100 },
-  mars:   { name: "Marte",  spriteUrl: marsUrl,   maxHp: 100 },
-  ice:    { name: "Hielo",  spriteUrl: iceUrl,    maxHp: 100 },
-  gas:    { name: "Gaseoso", spriteUrl: gasUrl,   maxHp: 100 },
-  island: { name: "Islas",  spriteUrl: islandUrl, maxHp: 100 },
+  earth:  { ...planetData.earth, spriteUrl: earthUrl },
+  mars:   { ...planetData.mars, spriteUrl: marsUrl },
+  ice:    { ...planetData.ice, spriteUrl: iceUrl },
+  gas:    { ...planetData.gas, spriteUrl: gasUrl },
+  island: { ...planetData.island, spriteUrl: islandUrl },
 };
-
-export function createPlanet(type) {
-  const { maxHp } = planetTypes[type];
-  return { kind: "planet", type, hp: maxHp, maxHp, age: 0 };aw
-}

@@ -1,4 +1,4 @@
-import { createEnemy } from "../entities/enemies";
+import { createEnemy } from "../entities/enemies.js";
 
 // Convierte las configuraciones de generación en objetos activos.
 export function createSpawners(definitions) {
