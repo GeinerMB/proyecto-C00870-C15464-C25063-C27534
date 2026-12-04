@@ -5,7 +5,7 @@ const movementKeys = new Set([
 ]);
 
 // Crea el controlador de entrada asociado al canvas del juego.
-export function createInput(canvas) {
+export function createInput(canvas, isPlayerAlive, onActionUnavailable) {
   // Guarda las teclas actualmente presionadas
   const pressedKeys = new Set();
   // Guarda la cantidad de disparos pendientes de procesar.
@@ -15,12 +15,24 @@ export function createInput(canvas) {
   function handleKeyDown(event) {
     // Comprueba si la tecla presionada corresponde al disparo.
     if (event.code === "Space") {
-      // Solo permite disparar cuando el evento proviene del canvas
-      if (event.target !== canvas || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+      if (!isPlayerAlive()) {
+        const isInteractiveTarget = typeof event.target?.closest === "function"
+          && Boolean(event.target.closest("button, a, input, select, textarea, summary"));
+        if (event.target !== canvas && isInteractiveTarget) return;
+
+        event.preventDefault();
+        if (!event.repeat) onActionUnavailable("shoot");
+        return;
+      }
+
+      // Solo permite disparar cuando el evento proviene del canvas.
+      if (event.target !== canvas) return;
 
       event.preventDefault();
 
-    // Solo registra un disparo por pulsación. Ignora los eventos repetidos.
+      // Solo registra un disparo por pulsación. Ignora los eventos repetidos.
       if (!event.repeat) pendingShots++;
       return;
     }
@@ -32,6 +44,11 @@ export function createInput(canvas) {
 
     // Evita la acción predeterminada de la tecla y la registra como presionada.
     event.preventDefault();
+    if (!isPlayerAlive()) {
+      if (!event.repeat) onActionUnavailable("move");
+      return;
+    }
+
     pressedKeys.add(event.code);
   }
 

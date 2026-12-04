@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createGameState, getHudSnapshot } from "../js/game/gameState.js";
 import { roles } from "../js/game/roles.js";
 import GameModal from "../components/GameModal.jsx";
@@ -118,16 +118,40 @@ function LocalGame({ setup }) {
   const canvasRef = useRef(null);
   const defeatDialogRef = useRef(null);
   const victoryDialogRef = useRef(null);
+  const actionNoticeTimeoutRef = useRef(null);
   const [gameState] = useState(() => createGameState(setup));
   const [hud, setHud] = useState(() => getHudSnapshot(gameState));
+  const [actionNotice, setActionNotice] = useState("");
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
   const defeatReason = hud.planet.hp === 0
     ? `El planeta ${hud.planet.name} se quedó sin puntos de vida.`
     : `La nave de ${activePlayer?.name ?? "tu jugador"} se quedó sin puntos de vida.`;
 
-  useEffect(() => {
-    return startGame(canvasRef.current, gameState, setHud);
+  const reportUnavailableAction = useCallback((action) => {
+    const message = gameState.players.get(gameState.localPlayerId)?.hp <= 0
+      ? "tu nave ha sido destruida."
+      : "la partida ha terminado.";
+    setActionNotice(action === "shoot"
+      ? `No puedes disparar: ${message}`
+      : `No puedes moverte: ${message}`);
+    window.clearTimeout(actionNoticeTimeoutRef.current);
+    actionNoticeTimeoutRef.current = window.setTimeout(() => {
+      setActionNotice("");
+    }, 2000);
   }, [gameState]);
+
+  useEffect(() => {
+    return startGame(
+      canvasRef.current,
+      gameState,
+      setHud,
+      reportUnavailableAction
+    );
+  }, [gameState, reportUnavailableAction]);
+
+  useEffect(() => {
+    return () => window.clearTimeout(actionNoticeTimeoutRef.current);
+  }, []);
 
   useEffect(() => {
     const dialog = defeatDialogRef.current;
@@ -171,6 +195,11 @@ function LocalGame({ setup }) {
           <div className="game-board-notice" role="status" aria-live="polite">
             <span aria-hidden="true">⚠</span>
             {hud.boss ? "¡Jefe en combate!" : "¡Jefe en camino!"}
+          </div>
+        )}
+        {actionNotice && hud.phase === "playing" && (
+          <div className="game-action-notice" role="status" aria-live="polite">
+            {actionNotice}
           </div>
         )}
         <div
@@ -277,7 +306,14 @@ function LocalGame({ setup }) {
       >
         <div className="game-defeat-content">
           <span className="game-defeat-icon" aria-hidden="true">×</span>
-          <p className="game-defeat-summary">La partida ha terminado</p>
+          <p className="game-defeat-summary">
+            La partida ha terminado. Ya no puedes moverte ni disparar.
+          </p>
+          {actionNotice && (
+            <p className="game-action-feedback" role="status" aria-live="polite">
+              {actionNotice}
+            </p>
+          )}
           <p className="game-defeat-score">
             Puntaje final: <strong>{activePlayer?.score ?? 0}</strong>
           </p>

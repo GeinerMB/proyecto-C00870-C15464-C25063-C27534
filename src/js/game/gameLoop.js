@@ -10,7 +10,7 @@ import { roles } from "./roles.js";
 import { getHudSnapshot } from "./gameState.js";
 import { levels } from "./levels.js";
 
-export function startGame(canvas, state, onHudChange) {
+export function startGame(canvas, state, onHudChange, onActionUnavailable) {
   const context = canvas.getContext("2d");
   if (!context) return;
 
@@ -21,7 +21,11 @@ export function startGame(canvas, state, onHudChange) {
   const spriteUrl = roles[playerShip.role].ship;
 
   const { render, hitsEnemy, beamTouchesPlayer } = createRenderer(context, spriteUrl, planet);
-  const input = createInput(canvas);
+  const input = createInput(
+    canvas,
+    () => state.phase === "playing" && playerShip.hp > 0,
+    onActionUnavailable
+  );
 
   let previousTime = null;
   let frameId;
