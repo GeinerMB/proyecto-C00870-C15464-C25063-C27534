@@ -19,6 +19,7 @@ function damageEnemy(enemy, amount) {
   }
 
   enemy.hp = Math.max(0, enemy.hp - amount);
+  if (enemy.isBoss && enemy.attackPhase === "charging") enemy.chargeDamage += amount;
 }
 
 function enemyBulletTouchesShip(bullet, ship, board) {

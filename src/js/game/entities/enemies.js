@@ -1,3 +1,5 @@
+import { combatRules, getCombatConfig } from "../levels.js";
+
 export const ENEMY_SPRITE_SCALE = 1.25;
 
 export const shieldTypes = {
@@ -88,7 +90,7 @@ function getBeamCycleDuration(beam) {
 function updateBossPatrol(enemy, beam) {
   const patrol = enemy.patrol;
   const duration = getBeamCycleDuration(beam);
-  const cycle = Math.floor(enemy.beamTime / duration);
+  const cycle = Math.floor(enemy.patrolTime / duration);
 
   // El primer disparo se hace desde el centro, donde entró el jefe.
   if (cycle === 0) return;
@@ -104,7 +106,7 @@ function updateBossPatrol(enemy, beam) {
     }
   }
 
-  const timeInCycle = enemy.beamTime % duration;
+  const timeInCycle = enemy.patrolTime % duration;
   const moveSeconds = beam.rechargeSeconds * 0.75;
   const progress = Math.min(timeInCycle / moveSeconds, 1);
 
@@ -114,13 +116,10 @@ function updateBossPatrol(enemy, beam) {
 }
 
 export function getBossBeamAudioTime(boss) {
-  if (boss?.beamTime === undefined) return null;
-
-  const beam = enemyTypes[boss.type].beam;
-  const timeInCycle = boss.beamTime % getBeamCycleDuration(beam);
-  const soundStart = Math.max(0, beam.rechargeSeconds - 1);
-
-  return timeInCycle >= soundStart ? timeInCycle - soundStart : null;
+  if (boss?.attackPhase === "charging" && boss.phaseTime >= combatRules.bossChargeSeconds - 1) {
+    return boss.phaseTime - (combatRules.bossChargeSeconds - 1);
+  }
+  return boss?.attackPhase === "firing" ? 1 + boss.phaseTime : null;
 }
 
 // Crea un enemigo del tipo indicado en la posición de aparición.
@@ -139,9 +138,19 @@ export function createEnemy(type, spawnX, spawnY) {
   };
 }
 
-export function createLevelBoss(type, board) {
+export function createLevelBoss(type, board, levelId = 1, playerCount = 1) {
   const config = enemyTypes[type];
+  const combat = getCombatConfig(levelId);
+  const scale = 1 + 0.5 * (Math.max(1, Math.min(4, playerCount)) - 1);
   const boss = createEnemy(type, board.width, (board.height - config.frameHeight) / 2);
+  boss.hp = boss.maxHp = Math.ceil(combat.hullHp * scale);
+  boss.interruptDamage = Math.ceil(combat.interruptDamage * scale);
+  boss.chargeDamage = 0;
+  boss.attackPhase = "entering";
+  boss.phaseTime = 0;
+  boss.patrolTime = 0;
+  boss.fireCooldown = 1.2;
+  boss.volleyIndex = 0;
   boss.isBoss = true;
   boss.spriteScale = 1.5;
   boss.stopX = board.width * 0.82;
@@ -150,7 +159,8 @@ export function createLevelBoss(type, board) {
     boss.patrol = { positions: [200, board.height / 2, board.height - 200], from: 1, to: 1, cycle: 0 };
   }
   if (config.shieldType) {
-    boss.shield = { type: config.shieldType, hp: shieldTypes[config.shieldType].maxHp, phase: "pending" };
+    const maxHp = Math.ceil(combat.shieldHp * scale);
+    boss.shield = { type: config.shieldType, hp: maxHp, maxHp, phase: "pending" };
   }
   return boss;
 }
@@ -167,18 +177,12 @@ export function updateEnemy(enemy, deltaTime) {
     // Activa el escudo al llegar a su punto de parada
     if (enemy.x === enemy.stopX && enemy.shield?.phase === "pending") {
       enemy.shield.phase = "active";
+      enemy.attackPhase = "shielded";
     }
     
-    if (config.beam && enemy.stopX !== undefined && enemy.x === enemy.stopX) {
-      enemy.beamTime ??= 0;
-    }
-
-    if (enemy.beamTime !== undefined) {
-      enemy.beamTime += deltaTime;
-
-      if (enemy.patrol) {
-        updateBossPatrol(enemy, config.beam);
-      }
+    if (enemy.attackPhase === "shielded" && enemy.shield?.phase === "active") {
+      enemy.patrolTime += deltaTime;
+      if (enemy.patrol) updateBossPatrol(enemy, config.beam);
     }
   }
 
@@ -211,14 +215,11 @@ export function updateEnemies(enemies, deltaTime) {
 
 // Devuelve rectándulo con cordenas para el rayo, o null si se está recargando
 export function getEnemyBeamBounds(enemy) {
-  if (enemy.beamTime === undefined) return null;
+  if (enemy.attackPhase !== "firing") return null;
 
   const beam = enemyTypes[enemy.type].beam;
   const holdEnd = beam.extendSeconds + beam.activeSeconds;
-  const cycle = getBeamCycleDuration(beam);
-  const time = (enemy.beamTime % cycle) - beam.rechargeSeconds;
-
-  if (time < 0) return null;
+  const time = enemy.beamTime;
 
   let left = 0;
   let right = enemy.x;

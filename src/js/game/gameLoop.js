@@ -91,6 +91,7 @@ export function startGame(canvas, state, onHudChange) {
     const oldBossIncoming = state.bossIncoming;
     const bossType = state.level.bossType;
     const oldBoss = enemies.find((enemy) => enemy.type === bossType);
+    const oldBossAttackPhase = oldBoss?.attackPhase;
     const oldBossHp = oldBoss?.hp;
     const oldBossShieldHp = oldBoss?.shield?.hp;
     const oldBossShieldPhase = oldBoss?.shield?.phase;
@@ -166,7 +167,7 @@ export function startGame(canvas, state, onHudChange) {
       if (!state.waveCleared && enemies.length === 0 && allSpawned) {
         state.waveCleared = true;
         state.bossIncoming = false;
-        state.enemies.push(createLevelBoss(state.level.bossType, canvas));
+        state.enemies.push(createLevelBoss(state.level.bossType, canvas, state.levelId, players.size));
       }
 
       const activeBossType = state.level.bossType;
@@ -202,6 +203,8 @@ export function startGame(canvas, state, onHudChange) {
       oldBossHp !== currentBoss?.hp ||
       oldBossShieldHp !== currentBoss?.shield?.hp ||
       oldBossShieldPhase !== currentBoss?.shield?.phase ||
+      currentBoss?.attackPhase === "charging" ||
+      oldBossAttackPhase !== currentBoss?.attackPhase ||
       state.phase !== "playing";
 
     if (hudChanged) {

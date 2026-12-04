@@ -254,12 +254,19 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
           type: jefe.type,
           hp: jefe.hp,
           maxHp: jefe.maxHp,
-          shield: jefe.shield ? { ...jefe.shield, maxHp: shieldTypes[jefe.shield.type].maxHp } : null,
+          attackPhase: jefe.attackPhase,
+          phaseTime: jefe.phaseTime,
+          chargeDamage: jefe.chargeDamage,
+          interruptDamage: jefe.interruptDamage,
+          shield: jefe.shield ? { ...jefe.shield, maxHp: jefe.shield.maxHp ?? shieldTypes[jefe.shield.type].maxHp } : null,
         } : null;
         if (anterior.planet.hp === planeta.hp && anterior.phase === fase &&
             anterior.levelId === nivelId && anterior.bossIncoming === jefeEnCamino &&
             anterior.boss?.hp === boss?.hp && anterior.boss?.shield?.hp === boss?.shield?.hp &&
             anterior.boss?.shield?.phase === boss?.shield?.phase &&
+            anterior.boss?.attackPhase === boss?.attackPhase &&
+            anterior.boss?.chargeDamage === boss?.chargeDamage &&
+            (boss?.attackPhase !== "charging" || Math.floor(anterior.boss?.phaseTime * 10) === Math.floor(boss.phaseTime * 10)) &&
             anterior.players.length === plazas.filter(Boolean).length) {
           return anterior;
         }

@@ -209,7 +209,7 @@ function actualizarPartidaSala(sala) {
     if (match.enemigos.length === 0) {
       match.oleadaCompletada = true;
       match.jefeEnCamino = false;
-      match.enemigos.push(createLevelBoss(match.nivel.bossType, tableroLogico));
+      match.enemigos.push(createLevelBoss(match.nivel.bossType, tableroLogico, match.nivel.id, jugadores.size));
       emitirASala(sala, "partida:sonido", "jefe-aparece");
     }
   } else if (!termino && match.oleadaCompletada && !match.enemigos.some((enemigo) => enemigo.isBoss)) {
