@@ -5,18 +5,17 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { moveShip } from "./src/js/game/entities/player.js";
-import { createPlayerBullet, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
+import { tryCreatePlayerBullet, updatePlayerCombat, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
+import { updateEnemyBullets } from "./src/js/game/entities/enemyBullet.js";
+import { updateEnemyAttacks } from "./src/js/game/systems/enemyAttackSystem.js";
 import { getPlayerMuzzle, tableroLogico } from "./src/js/game/shipGeometry.js";
 import { hasNextLevel } from "./src/js/game/levels.js";
 import { createLevelBoss, updateEnemies } from "./src/js/game/entities/enemies.js";
-import { beamHitsPlayer, entityHitsEnemy, resolveBeamHits, resolveHits } from "./src/js/game/systems/collisionSystem.js";
+import { beamHitsPlayer, entityHitsEnemy, resolveBeamHits, resolveHits, resolveEnemyBulletHits } from "./src/js/game/systems/collisionSystem.js";
 import { updateSpawners } from "./src/js/game/systems/spawnersSystem.js";
 import {
   activateAbility,
   updateAbility,
-  isHunterActive,
-  isGuardianActive,
-  HUNTER_ABILITY,
   SPECIALIST_ABILITY,
 } from "./src/js/game/systems/abilitySystem.js";
 import { dropMedkit, resolveMedkits, touchesMedkitOnBoard } from "./src/js/game/entities/medkit.js";
@@ -85,6 +84,7 @@ function obtenerEstadoPartida(sala) {
   return {
     plazas: match.naves,
     proyectiles: match.proyectiles,
+    proyectilesEnemigos: match.proyectilesEnemigos,
     enemigos: match.enemigos,
     botiquines: match.botiquines.map(({ x, y, width, height }) => ({ x, y, width, height })),
     planeta: match.planeta,
@@ -107,6 +107,7 @@ function comprobarDerrota(sala) {
   match.motivo = match.planeta.hp <= 0 ? "planet-destroyed" : "players-eliminated";
   match.movimientos.clear();
   match.disparosPendientes.clear();
+  match.disparando.clear();
   match.habilidadesPendientes.clear();
   return true;
 }
@@ -121,6 +122,7 @@ function actualizarPartidaSala(sala) {
 
   const dt = 1 / PASOS_POR_SEGUNDO;
   const habiaProyectiles = match.proyectiles.length > 0;
+  const habiaBalasEnemigas = match.proyectilesEnemigos.length > 0;
   const habiaEnemigos = match.enemigos.length > 0;
   const estadoAnterior = match.naves.map((nave) => nave && { hp: nave.hp, score: nave.score });
   const vidaPlanetaAnterior = match.planeta.hp;
@@ -130,9 +132,11 @@ function actualizarPartidaSala(sala) {
   updateEnemies(match.enemigos, dt);
   updateSpawners(match.generadores, match.enemigos, dt);
   updatePlayerBullets(match.proyectiles, dt, tableroLogico.width);
+  updateEnemyBullets(match.proyectilesEnemigos, dt, tableroLogico);
 
   for (const nave of match.naves) {
     if (!nave) continue;
+    updatePlayerCombat(nave, dt);
 
     const estabaActiva = nave.ability.remaining > 0;
     const estabaRecargando = nave.ability.readyIn > 0;
@@ -151,7 +155,7 @@ function actualizarPartidaSala(sala) {
         emitirASala(sala, "partida:sonido", "habilidad-activar");
       }
     }
-    if (nave.ability.readyIn > 0 || estabaRecargando || teniaEfectoCuracion || nave.healFxRemaining > 0) {
+    if (nave.ability.readyIn > 0 || estabaRecargando || teniaEfectoCuracion || nave.healFxRemaining > 0 || nave.hitFxRemaining > 0) {
       habilidadesActivas = true;
     }
 
@@ -162,11 +166,14 @@ function actualizarPartidaSala(sala) {
       if (nave.x !== x || nave.y !== y) huboMovimiento = true;
     }
 
-    if (match.disparosPendientes.delete(nave.id) && nave.hp > 0 && !isGuardianActive(nave)) {
+    const requestedShot = match.disparosPendientes.delete(nave.id);
+    if (match.disparando.has(nave.id) || requestedShot) {
       const punta = getPlayerMuzzle(tableroLogico, nave);
-      const damage = isHunterActive(nave) ? HUNTER_ABILITY.bulletDamage : 1;
-      match.proyectiles.push(createPlayerBullet(punta, nave.id, damage));
-      emitirASala(sala, "partida:sonido", "disparo");
+      const bullet = tryCreatePlayerBullet(nave, punta);
+      if (bullet) {
+        match.proyectiles.push(bullet);
+        emitirASala(sala, "partida:sonido", "disparo");
+      }
     }
   }
 
@@ -178,10 +185,16 @@ function actualizarPartidaSala(sala) {
     onPlayerHit: () => emitirASala(sala, "partida:sonido", "impacto"),
     onEnemyDestroyed: (enemigo) => emitirASala(sala, "partida:sonido", enemigo.isBoss ? "jefe-muerte" : "enemigo"),
   });
+  updateEnemyAttacks(match.enemigos, match.proyectilesEnemigos, jugadores, match.planeta, match.nivel.id, dt);
+  resolveEnemyBulletHits(jugadores, match.proyectilesEnemigos, {
+    onPlayerHit: () => emitirASala(sala, "partida:sonido", "impacto"),
+  });
   resolveBeamHits(jugadores, match.enemigos, beamHitsPlayer);
 
   for (let i = 0; i < match.naves.length; i++) {
     if (match.naves[i] && estadoAnterior[i]?.hp > 0 && match.naves[i].hp === 0) {
+      match.disparando.delete(match.naves[i].id);
+      match.disparosPendientes.delete(match.naves[i].id);
       emitirASala(sala, "partida:sonido", "explosion-jugador");
     }
   }
@@ -196,7 +209,7 @@ function actualizarPartidaSala(sala) {
     if (match.enemigos.length === 0) {
       match.oleadaCompletada = true;
       match.jefeEnCamino = false;
-      match.enemigos.push(createLevelBoss(match.nivel.bossType, tableroLogico));
+      match.enemigos.push(createLevelBoss(match.nivel.bossType, tableroLogico, match.nivel.id, jugadores.size));
       emitirASala(sala, "partida:sonido", "jefe-aparece");
     }
   } else if (!termino && match.oleadaCompletada && !match.enemigos.some((enemigo) => enemigo.isBoss)) {
@@ -204,6 +217,7 @@ function actualizarPartidaSala(sala) {
     match.motivo = match.fase === "victory" ? "campaign-cleared" : "level-cleared";
     match.movimientos.clear();
     match.disparosPendientes.clear();
+    match.disparando.clear();
     termino = true;
     emitirASala(sala, "partida:sonido", "victoria");
   }
@@ -213,7 +227,7 @@ function actualizarPartidaSala(sala) {
   ));
   if (cambioJugadores) emitirASala(sala, "partida:escuadron", match.naves);
 
-  if (huboMovimiento || habiaProyectiles || match.proyectiles.length > 0 ||
+  if (huboMovimiento || habiaProyectiles || match.proyectiles.length > 0 || habiaBalasEnemigas || match.proyectilesEnemigos.length > 0 ||
       habiaEnemigos || match.enemigos.length > 0 || cambioJugadores ||
       vidaPlanetaAnterior !== match.planeta.hp || habilidadesActivas || termino) {
     emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
@@ -538,12 +552,20 @@ partida.on("connection", (socket) => {
     match.movimientos.set(socket.id, { arriba, abajo, izquierda, derecha });
   });
 
-  socket.on("partida:disparar", () => {
+  socket.on("partida:disparar", (datos) => {
     const sala = obtenerSalaDelSocket(socket);
     if (!sala || sala.estado !== "playing") return;
     const { partida: match } = sala;
     const nave = match.naves.find((entry) => entry?.id === socket.id);
-    if (match.fase === "playing" && nave?.hp > 0) {
+    if (datos?.active === false) {
+      match.disparando.delete(socket.id);
+      if (datos.cancel === true) match.disparosPendientes.delete(socket.id);
+      return;
+    }
+    if (match.fase === "playing" && nave?.hp > 0 && datos?.active === true) {
+      match.disparando.add(socket.id);
+      match.disparosPendientes.add(socket.id);
+    } else if (match.fase === "playing" && nave?.hp > 0 && datos === undefined) {
       match.disparosPendientes.add(socket.id);
     }
   });

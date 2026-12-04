@@ -1,4 +1,5 @@
 import playerBulletSpriteUrl from "../../../assets/player/player_bullet.png";
+import enemyBulletSpriteUrl from "../../../assets/enemies/weapons/enemy_bullet.png";
 import dreadnoughtBeamUrl from "../../../assets/enemies/weapons/dreadnought_beam.png";
 import scoutImg from "../../../assets/enemies/enemy_sprites/enemy_scout.png";
 import bomberImg from "../../../assets/enemies/enemy_sprites/enemy_bomber.png";
@@ -12,6 +13,7 @@ import { createPlayerEffects } from "./playerEffects.js";
 import { createMedkitView } from "./medkitView.js";
 import { roles } from "../roles.js";
 import { getPlanetLayout, getPlayerLayout, tableroLogico } from "../shipGeometry.js";
+import { combatRules } from "../levels.js";
 export { getPlayerMuzzle } from "../shipGeometry.js";
 
 
@@ -108,6 +110,19 @@ function drawPlayerBullet(context, playerBullet, image) {
   context.restore();
 }
 
+function drawEnemyBullet(context, bullet, image) {
+  if (!image.complete || !image.naturalWidth) return;
+  const frameWidth = image.naturalWidth / 4;
+  const frame = Math.floor(bullet.age * 12) % 4;
+  context.save();
+  context.imageSmoothingEnabled = false;
+  context.translate(bullet.x, bullet.y);
+  context.rotate(Math.atan2(bullet.vy, bullet.vx) + Math.PI / 2);
+  context.drawImage(image, frame * frameWidth, 0, frameWidth, image.naturalHeight,
+    -bullet.size / 2, -bullet.size / 2, bullet.size, bullet.size);
+  context.restore();
+}
+
 function drawDreadnoughtBeam(context, enemy, beam, image) {
   if (beam.width <= 0 || !image.complete || !image.naturalWidth) return;
 
@@ -140,6 +155,73 @@ function drawDreadnoughtBeam(context, enemy, beam, image) {
     );
   }
 
+  context.restore();
+}
+
+function drawBossFeedback(context, enemy, board, colors) {
+  if (!enemy.isBoss || enemy.hp <= 0) return;
+  const canvas = context.canvas;
+  const scaleX = board.clientWidth / board.width;
+  const scaleY = board.clientHeight / board.height;
+  const viewScaleX = canvas.clientWidth / canvas.width;
+  const viewScaleY = canvas.clientHeight / canvas.height;
+  if (!scaleX || !scaleY || !viewScaleX || !viewScaleY) return;
+
+  const config = enemyTypes[enemy.type];
+  const spriteScale = getEnemyScale(enemy, scaleX, scaleY);
+  const centerX = enemy.x * viewScaleX;
+  const centerY = enemy.y * viewScaleY;
+  const spriteHeight = enemy.shield?.phase === "active"
+    ? shieldTypes[enemy.shield.type].frameWidth : config.hitHeight;
+  const halfHeight = spriteHeight * spriteScale * viewScaleY / (2 * scaleY);
+  const width = Math.min(132, canvas.clientWidth - 8);
+  const height = 32;
+  const x = Math.max(4, Math.min(centerX - width / 2, canvas.clientWidth - width - 4));
+  const y = Math.max(4, Math.min(centerY - halfHeight - height - 8, canvas.clientHeight - height - 4));
+
+  // Keep feedback readable in CSS pixels while matching each mode's sprite geometry.
+  context.save();
+  context.scale(1 / viewScaleX, 1 / viewScaleY);
+  if (enemy.attackPhase === "charging") {
+    const progress = Math.min(1, enemy.phaseTime / combatRules.bossChargeSeconds);
+    const radius = (8 + progress * 12) * (1 + Math.sin(enemy.phaseTime * Math.PI * 4) * 0.08);
+    const muzzleX = centerX - config.widthOnBoard * spriteScale * viewScaleX / (2 * scaleX);
+    const glow = context.createRadialGradient(muzzleX, centerY, 0, muzzleX, centerY, radius);
+    glow.addColorStop(0, "#fff");
+    glow.addColorStop(0.3, colors.energy);
+    glow.addColorStop(1, "rgb(86 132 255 / 0%)");
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(muzzleX, centerY, radius, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = colors.warning;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(muzzleX, centerY, radius * 0.75, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+    context.stroke();
+  }
+
+  context.fillStyle = colors.surface;
+  context.fillRect(x, y, width, height);
+  context.strokeStyle = colors.border;
+  context.lineWidth = 1;
+  context.strokeRect(x, y, width, height);
+  const resources = [
+    { value: enemy.hp, max: enemy.maxHp, color: "#ff5b5b" },
+    { value: enemy.shield?.hp ?? 0, max: enemy.shield?.maxHp ?? 1, color: colors.energy },
+  ];
+  resources.forEach((resource, index) => {
+    const top = y + 5 + index * 13;
+    const barX = x + 6;
+    const barWidth = width - 12;
+    const fraction = Math.max(0, Math.min(1, resource.value / Math.max(1, resource.max)));
+    context.fillStyle = colors.border;
+    context.fillRect(barX, top, barWidth, 8);
+    context.fillStyle = colors.surface;
+    context.fillRect(barX + 1, top + 1, barWidth - 2, 6);
+    context.fillStyle = resource.color;
+    context.fillRect(barX + 1, top + 1, (barWidth - 2) * fraction, 6);
+  });
   context.restore();
 }
 
@@ -260,10 +342,18 @@ function drawPlanet(context, planet, image, board = context.canvas) {
 }
 
 export function createRenderer(context, playerSpriteUrl, planet) {
+  const styles = getComputedStyle(context.canvas);
+  const bossColors = {
+    surface: styles.getPropertyValue("--dialog-header-top").trim(),
+    border: styles.getPropertyValue("--button-border-light").trim(),
+    energy: styles.getPropertyValue("--game-energy").trim(),
+    warning: styles.getPropertyValue("--game-warning").trim(),
+  };
   const planetImage = loadImage(planetTypes[planet.type].spriteUrl);
   const playerImage = loadImage(playerSpriteUrl);
   const playerImages = new Map(Object.entries(roles).map(([role, config]) => [role, loadImage(config.ship)]));
   const playerBulletImage = loadImage(playerBulletSpriteUrl);
+  const enemyBulletImage = loadImage(enemyBulletSpriteUrl);
   const beamImage = loadImage(dreadnoughtBeamUrl);
   const drawPlayerEffects = createPlayerEffects(loadImage);
   const medkitView = createMedkitView(context, loadImage, getPlayerLayout);
@@ -275,7 +365,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
   ]);
   const shieldImages = new Map([["round", loadImage(roundShieldImg)]]);
 
-  function render(playerShip, enemies, playerBullets,  medkits, players) {
+  function render(playerShip, enemies, playerBullets, medkits, players, enemyBullets = []) {
     const canvas = context.canvas;
     context.clearRect(0, 0, canvas.width, canvas.height);
     drawPlanet(context, planet, planetImage);
@@ -304,14 +394,16 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     for (const playerBullet of playerBullets) {
       drawPlayerBullet(context, playerBullet, playerBulletImage);
     }
+    for (const bullet of enemyBullets) drawEnemyBullet(context, bullet, enemyBulletImage);
 
     // Valora que la vida del jugador no sea 0
     if (playerShip.hp > 0) drawPlayer(context, playerShip, playerImage);
     drawPlayerEffects(context, playerShip, getPlayerLayout(canvas, playerShip));
     medkitView.drawAuras(players);
+    for (const enemy of enemies) drawBossFeedback(context, enemy, canvas, bossColors);
   }
 
-  function renderSquad(plazas, proyectiles = [], enemigos = [], medkits = []) {
+  function renderSquad(plazas, proyectiles = [], enemigos = [], medkits = [], enemyBullets = []) {
     const { canvas } = context;
     context.clearRect(0, 0, canvas.width, canvas.height);
     drawPlanet(context, planet, planetImage, tableroLogico);
@@ -333,6 +425,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     for (const proyectil of proyectiles) {
       drawPlayerBullet(context, proyectil, playerBulletImage);
     }
+    for (const bullet of enemyBullets) drawEnemyBullet(context, bullet, enemyBulletImage);
 
     for (const nave of plazas) {
       if (nave && nave.hp > 0) {
@@ -341,6 +434,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
       }
     }
     medkitView.drawAuras(new Map(plazas.filter(Boolean).map(nave => [nave.id, nave])), tableroLogico);
+    for (const enemy of enemigos) drawBossFeedback(context, enemy, tableroLogico, bossColors);
   }
 
   return {

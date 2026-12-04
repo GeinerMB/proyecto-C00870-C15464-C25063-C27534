@@ -1,17 +1,18 @@
 import { moveShip } from "./entities/player.js";
 import { dropMedkit, resolveMedkits } from "./entities/medkit.js";
 import { createLevelBoss, updateEnemies, getBossBeamAudioTime } from "./entities/enemies.js";
-import { createPlayerBullet, updatePlayerBullets } from "./entities/playerBullet.js";
+import { tryCreatePlayerBullet, updatePlayerCombat, updatePlayerBullets } from "./entities/playerBullet.js";
+import { updateEnemyBullets } from "./entities/enemyBullet.js";
+import { updateEnemyAttacks } from "./systems/enemyAttackSystem.js";
 import { createInput } from "./systems/inputSystem.js";
 import { createRenderer, getPlayerMuzzle } from "./systems/renderSystem.js";
 import { updateSpawners } from "./systems/spawnersSystem.js";
-import { resolveHits, resolveBeamHits } from "./systems/collisionSystem.js";
+import { resolveHits, resolveBeamHits, resolveEnemyBulletHits } from "./systems/collisionSystem.js";
 import { createAudioSystem } from "./systems/audioSystem.js";
 import { roles } from "./roles.js";
 import { getHudSnapshot, resetLevelState, setGameOutcome } from "./gameState.js";
 import { hasNextLevel } from "./levels.js";
 import {
-  HUNTER_ABILITY,
   SPECIALIST_ABILITY,
   activateAbility,
   isHunterActive,
@@ -20,7 +21,7 @@ import {
   getAbilityPercent,
 } from "./systems/abilitySystem.js";
 
-export function startGame(canvas, state, onHudChange, onActionUnavailable) {
+export function startGame(canvas, state, onHudChange) {
   const context = canvas.getContext("2d");
   if (!context) {
     return { pause() {}, resume() {}, togglePause() {}, restart() {}, stop() {}, playGameOverVoice() {} };
@@ -60,7 +61,7 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
     frameId = null;
     if (state.phase !== "playing") return;
 
-    const { clock, players, planet, enemies, projectiles, spawners, contacts, medkits } = state;
+    const { clock, players, planet, enemies, projectiles, enemyBullets, spawners, contacts, medkits } = state;
     const deltaTime = clock.previousTime === null
       ? 0
       : Math.min((time - clock.previousTime) / 1000, 0.5);
@@ -90,6 +91,7 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
     const oldBossIncoming = state.bossIncoming;
     const bossType = state.level.bossType;
     const oldBoss = enemies.find((enemy) => enemy.type === bossType);
+    const oldBossAttackPhase = oldBoss?.attackPhase;
     const oldBossHp = oldBoss?.hp;
     const oldBossShieldHp = oldBoss?.shield?.hp;
     const oldBossShieldPhase = oldBoss?.shield?.phase;
@@ -98,10 +100,9 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
     if (playerShip.hp > 0 && shots > 0 && !isGuardianActive(playerShip)) {
       const muzzle = getPlayerMuzzle(canvas, playerShip);
       if (muzzle) {
-        const damage = isHunterActive(playerShip) ? HUNTER_ABILITY.bulletDamage : 1;
-
-        for (let i = 0; i < shots; i++) {
-          projectiles.push(createPlayerBullet(muzzle, playerShip.id, damage));
+        const bullet = tryCreatePlayerBullet(playerShip, muzzle);
+        if (bullet) {
+          projectiles.push(bullet);
           audio.playPlayerShot();
         }
       }
@@ -112,6 +113,7 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
 
     for (let i = 0; i < steps; i++) {
       for (const ship of players.values()) {
+        updatePlayerCombat(ship, dt);
         ship.healFxRemaining = Math.max(0, ship.healFxRemaining - dt);
       }
 
@@ -132,6 +134,7 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
 
       updateEnemies(enemies, dt);
       updatePlayerBullets(projectiles, dt, canvas.width);
+      updateEnemyBullets(enemyBullets, dt, canvas);
       updateSpawners(spawners, enemies, dt);
 
       if (resolveMedkits(medkits, players, renderer.touchesMedkit, SPECIALIST_ABILITY.pickupHealFraction)) {
@@ -140,6 +143,8 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
       }
 
       resolveHits(players, enemies, projectiles, renderer.hitsEnemy, contacts, planet, collisionEvents);
+      updateEnemyAttacks(enemies, enemyBullets, players, planet, state.levelId, dt, canvas);
+      resolveEnemyBulletHits(players, enemyBullets, collisionEvents, canvas);
       resolveBeamHits(players, enemies, renderer.beamTouchesPlayer);
 
       const allSpawned = spawners.every((spawner) => spawner.spawned >= spawner.maxEnemies);
@@ -162,7 +167,7 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
       if (!state.waveCleared && enemies.length === 0 && allSpawned) {
         state.waveCleared = true;
         state.bossIncoming = false;
-        state.enemies.push(createLevelBoss(state.level.bossType, canvas));
+        state.enemies.push(createLevelBoss(state.level.bossType, canvas, state.levelId, players.size));
       }
 
       const activeBossType = state.level.bossType;
@@ -198,13 +203,15 @@ export function startGame(canvas, state, onHudChange, onActionUnavailable) {
       oldBossHp !== currentBoss?.hp ||
       oldBossShieldHp !== currentBoss?.shield?.hp ||
       oldBossShieldPhase !== currentBoss?.shield?.phase ||
+      currentBoss?.attackPhase === "charging" ||
+      oldBossAttackPhase !== currentBoss?.attackPhase ||
       state.phase !== "playing";
 
     if (hudChanged) {
       onHudChange(getHudSnapshot(state));
     }
 
-    renderer.render(playerShip, enemies, projectiles, medkits, players);
+    renderer.render(playerShip, enemies, projectiles, medkits, players, enemyBullets);
 
     if (state.phase === "playing") {
       scheduleNextFrame();

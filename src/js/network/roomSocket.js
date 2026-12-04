@@ -7,6 +7,8 @@ let socket = null;
 let currentRoom = null;
 let activeRequestKey = null;
 let pendingEnterPromise = null;
+let entryGeneration = 0;
+const REQUEST_TIMEOUT_MS = 5000;
 
 export function loadPlayerName() {
   try {
@@ -96,9 +98,12 @@ function connectSocket(targetSocket) {
   if (targetSocket.connected) return Promise.resolve();
 
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(onError, REQUEST_TIMEOUT_MS);
     const cleanup = () => {
+      clearTimeout(timer);
       targetSocket.off("connect", onConnect);
       targetSocket.off("connect_error", onError);
+      targetSocket.off("disconnect", onError);
     };
 
     const onConnect = () => {
@@ -106,13 +111,15 @@ function connectSocket(targetSocket) {
       resolve();
     };
 
-    const onError = () => {
+    function onError() {
       cleanup();
+      targetSocket.disconnect();
       reject(new Error("No se pudo conectar con el servidor de salas."));
-    };
+    }
 
     targetSocket.once("connect", onConnect);
     targetSocket.once("connect_error", onError);
+    targetSocket.once("disconnect", onError);
     targetSocket.connect();
   });
 }
@@ -125,19 +132,22 @@ export function emitWithAck(event, payload) {
 
   return new Promise((resolve) => {
     const hasPayload = payload !== undefined;
-    const handleAck = (response) => {
-      resolve(response ?? { ok: true });
+    const handleAck = (error, response) => {
+      resolve(error
+        ? { ok: false, error: "El servidor no respondió a tiempo. Inténtalo de nuevo." }
+        : response ?? { ok: true });
     };
 
     if (hasPayload) {
-      activeSocket.emit(event, payload, handleAck);
+      activeSocket.timeout(REQUEST_TIMEOUT_MS).emit(event, payload, handleAck);
     } else {
-      activeSocket.emit(event, handleAck);
+      activeSocket.timeout(REQUEST_TIMEOUT_MS).emit(event, handleAck);
     }
   });
 }
 
 export async function reconnectSavedRoom() {
+  const generation = entryGeneration;
   const saved = loadActiveRoomSession();
   if (!saved) {
     return { ok: false, error: "No hay una sesión previa para reconectar." };
@@ -150,10 +160,12 @@ export async function reconnectSavedRoom() {
 
   try {
     await connectSocket(activeSocket);
+    if (generation !== entryGeneration) return { ok: false, cancelled: true };
     const response = await emitWithAck("sala:reconectar", {
       roomCode: saved.roomCode,
       playerToken: saved.playerToken,
     });
+    if (generation !== entryGeneration) return { ok: false, cancelled: true };
 
     if (response.ok && response.sala) {
       currentRoom = response.sala;
@@ -179,35 +191,41 @@ export function enterRoom(requestKey, roomRequest) {
   }
 
   activeRequestKey = requestKey;
+  const generation = ++entryGeneration;
+  const cancelled = () => generation !== entryGeneration;
   pendingEnterPromise = (async () => {
     try {
       const saved = loadActiveRoomSession();
       if (saved && (!roomRequest?.roomCode || saved.roomCode === roomRequest.roomCode)) {
         const reconnected = await reconnectSavedRoom();
+        if (cancelled()) return { ok: false, cancelled: true };
         if (reconnected.ok) {
           return reconnected;
         }
       }
 
       await connectSocket(activeSocket);
+      if (cancelled()) return { ok: false, cancelled: true };
       const event = roomRequest.action === "create" ? "sala:crear" : "sala:unirse";
       const response = await emitWithAck(event, {
         playerName: roomRequest.playerName,
         roomCode: roomRequest.roomCode,
       });
+      if (cancelled()) return { ok: false, cancelled: true };
 
       if (response.ok && response.sala) {
         currentRoom = response.sala;
         saveActiveRoomSession(response.sala.codigo, response.playerToken);
       } else {
-        activeRequestKey = null;
+        leaveRoom();
       }
       return response;
     } catch (error) {
+      if (cancelled()) return { ok: false, cancelled: true };
       activeRequestKey = null;
       return { ok: false, error: error.message };
     } finally {
-      pendingEnterPromise = null;
+      if (!cancelled()) pendingEnterPromise = null;
     }
   })();
 
@@ -223,6 +241,7 @@ export function syncRoomState() {
 }
 
 export function leaveRoom() {
+  entryGeneration++;
   currentRoom = null;
   activeRequestKey = null;
   pendingEnterPromise = null;
@@ -232,6 +251,6 @@ export function leaveRoom() {
 
   if (socket.connected) {
     socket.emit("sala:abandonar");
-    socket.disconnect();
   }
+  socket.disconnect();
 }

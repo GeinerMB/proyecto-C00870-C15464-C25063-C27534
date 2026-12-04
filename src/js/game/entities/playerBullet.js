@@ -1,5 +1,20 @@
+import { combatRules } from "../levels.js";
+import { HUNTER_ABILITY, isHunterActive, isGuardianActive } from "../systems/abilitySystem.js";
+
 const PROJECTILE_SIZE = 32; // Tamaño fijo del bullet
 const PROJECTILE_SPEED = 250; // Velocidad del disparo
+
+export function updatePlayerCombat(ship, dt) {
+  ship.shotCooldown = Math.max(0, (ship.shotCooldown ?? 0) - dt);
+  ship.hitCooldown = Math.max(0, (ship.hitCooldown ?? 0) - dt);
+  ship.hitFxRemaining = Math.max(0, (ship.hitFxRemaining ?? 0) - dt);
+}
+
+export function tryCreatePlayerBullet(ship, muzzle) {
+  if (!muzzle || ship.hp <= 0 || isGuardianActive(ship) || ship.shotCooldown > 1e-8) return null;
+  ship.shotCooldown = combatRules.playerShotInterval;
+  return createPlayerBullet(muzzle, ship.id, isHunterActive(ship) ? HUNTER_ABILITY.bulletDamage : 1);
+}
 
 // Crea el proyectil a partir de la posición de la punta de la nave.
 export function createPlayerBullet(muzzle, ownerId, damage = 1) {

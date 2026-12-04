@@ -132,6 +132,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
   const canvasRef = useRef(null);
   const plazasRef = useRef([]);
   const proyectilesRef = useRef([]);
+  const enemyBulletsRef = useRef([]);
   const enemigosRef = useRef([]);
   const botiquinesRef = useRef([]);
   const dialogRef = useRef(null);
@@ -197,8 +198,8 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
           socket.emit("partida:mover", movimiento);
         }
       },
-      onShoot() {
-        if (socket.connected) socket.emit("partida:disparar");
+      onFireChange(active, cancel = false) {
+        if (socket.connected) socket.emit("partida:disparar", { active, cancel });
       },
       onAbility() {
         if (socket.connected) socket.emit("partida:habilidad");
@@ -214,6 +215,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
     function handleState({
       plazas,
       proyectiles,
+      proyectilesEnemigos = [],
       enemigos,
       botiquines,
       planeta,
@@ -226,6 +228,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
     }) {
       plazasRef.current = plazas;
       proyectilesRef.current = proyectiles;
+      enemyBulletsRef.current = proyectilesEnemigos;
       enemigosRef.current = enemigos;
       botiquinesRef.current = botiquines;
       setNetworkHostId(anfitrionId ?? null);
@@ -251,12 +254,19 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
           type: jefe.type,
           hp: jefe.hp,
           maxHp: jefe.maxHp,
-          shield: jefe.shield ? { ...jefe.shield, maxHp: shieldTypes[jefe.shield.type].maxHp } : null,
+          attackPhase: jefe.attackPhase,
+          phaseTime: jefe.phaseTime,
+          chargeDamage: jefe.chargeDamage,
+          interruptDamage: jefe.interruptDamage,
+          shield: jefe.shield ? { ...jefe.shield, maxHp: jefe.shield.maxHp ?? shieldTypes[jefe.shield.type].maxHp } : null,
         } : null;
         if (anterior.planet.hp === planeta.hp && anterior.phase === fase &&
             anterior.levelId === nivelId && anterior.bossIncoming === jefeEnCamino &&
             anterior.boss?.hp === boss?.hp && anterior.boss?.shield?.hp === boss?.shield?.hp &&
             anterior.boss?.shield?.phase === boss?.shield?.phase &&
+            anterior.boss?.attackPhase === boss?.attackPhase &&
+            anterior.boss?.chargeDamage === boss?.chargeDamage &&
+            (boss?.attackPhase !== "charging" || Math.floor(anterior.boss?.phaseTime * 10) === Math.floor(boss.phaseTime * 10)) &&
             anterior.players.length === plazas.filter(Boolean).length) {
           return anterior;
         }
@@ -310,6 +320,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
       audio.syncBossBeam(null);
       plazasRef.current = [];
       proyectilesRef.current = [];
+      enemyBulletsRef.current = [];
       enemigosRef.current = [];
       botiquinesRef.current = [];
       setPlazasEnRed([]);
@@ -371,8 +382,25 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
 
   useEffect(() => {
     if (!enRed) return;
-    networkInputRef.current?.setEnabled(!networkMenuOpen && hud.phase === "playing");
-  }, [enRed, networkMenuOpen, hud.phase]);
+    const enabled = !networkMenuOpen && hud.phase === "playing";
+    networkInputRef.current?.setEnabled(enabled);
+    if (enabled && !document.hidden && !dialogRef.current?.open) canvasRef.current?.focus({ preventScroll: true });
+  }, [enRed, networkMenuOpen, hud.phase, hud.levelId]);
+
+  useEffect(() => {
+    function focusBoard() {
+      if (!document.hidden && gameState.phase === "playing" && !dialogRef.current?.open) {
+        canvasRef.current?.focus({ preventScroll: true });
+      }
+    }
+    window.addEventListener("focus", focusBoard);
+    document.addEventListener("visibilitychange", focusBoard);
+    focusBoard();
+    return () => {
+      window.removeEventListener("focus", focusBoard);
+      document.removeEventListener("visibilitychange", focusBoard);
+    };
+  }, [gameState]);
 
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
   const isNetworkHost = !modoSala || networkHostId === socketRef.current?.id;
@@ -468,7 +496,7 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
       let frameId;
 
       function dibujar() {
-        renderer.renderSquad(plazasRef.current, proyectilesRef.current, enemigosRef.current, botiquinesRef.current);
+        renderer.renderSquad(plazasRef.current, proyectilesRef.current, enemigosRef.current, botiquinesRef.current, enemyBulletsRef.current);
         frameId = requestAnimationFrame(dibujar);
       }
 
@@ -527,35 +555,20 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
               {hud.boss ? "¡Jefe en combate!" : "¡Jefe en camino!"}
             </div>
           )}
-          <div
-            key={hud.levelId}
-            className="game-level-announcement"
-            role="status"
-            aria-live="polite"
-          >
+          <div key={hud.levelId} className="game-level-announcement" role="status" aria-live="polite">
             <span>GALACTIC SQUADRONS</span>
             <strong>NIVEL {hud.levelId}</strong>
             <span>{hud.planet.name}</span>
           </div>
           {hud.boss && (
-            <div className="game-boss-status" aria-label="Estado del jefe">
-              <strong>Jefe</strong>
-              <ResourceMeter
-                label="Vida del jefe"
-                value={hud.boss.hp}
-                maxValue={hud.boss.maxHp}
-                variant="boss"
-                icon={healthIcon}
-              />
-              {hud.boss.shield && hud.boss.shield.phase !== "broken" && (
-                <ResourceMeter
-                  label="Escudo del jefe"
-                  value={hud.boss.shield.hp}
-                  maxValue={hud.boss.shield.maxHp}
-                  variant="energy"
-                  icon={energyIcon}
-                />
-              )}
+            <div className="game-visually-hidden" role="group" aria-label="Estado del jefe">
+              <ResourceMeter label="Vida del jefe" value={hud.boss.hp} maxValue={hud.boss.maxHp} variant="boss" icon={healthIcon} />
+              <ResourceMeter label="Escudo del jefe" value={hud.boss.shield?.hp ?? 0} maxValue={hud.boss.shield?.maxHp ?? 1} variant="energy" icon={energyIcon} />
+              <span role="status">
+                {hud.boss.attackPhase === "charging" ? "Jefe cargando el rayo"
+                  : hud.boss.attackPhase === "firing" ? "Rayo activo"
+                    : hud.boss.attackPhase === "recovering" ? "Recargando escudo" : "Jefe en combate"}
+              </span>
             </div>
           )}
           <button

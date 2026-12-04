@@ -8,25 +8,33 @@ export default function RoomEntryModal({ mode, onContinue, onCancel }) {
   const [playerName, setPlayerName] = useState(() => loadPlayerName());
   const [roomCode, setRoomCode] = useState("");
   const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const requestRef = useRef({ generation: 0 });
+  const busyRef = useRef(false);
+  const errorRef = useRef(null);
   const joining = mode === "join";
 
   useEffect(() => {
     const dialog = dialogRef.current;
     dialog.showModal();
+    const tracker = requestRef.current;
 
     return () => {
+      tracker.generation++;
       if (dialog.open) dialog.close();
     };
   }, []);
 
   function cancel(event) {
     event.preventDefault();
+    requestRef.current.generation++;
     dialogRef.current.close();
     onCancel();
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    if (busyRef.current) return;
     const name = playerName.trim();
     const code = roomCode.trim().toUpperCase();
     const nextErrors = {};
@@ -46,12 +54,29 @@ export default function RoomEntryModal({ mode, onContinue, onCancel }) {
       return;
     }
 
-    savePlayerName(name);
-    onContinue({
-      action: mode,
-      playerName: name,
-      ...(joining ? { roomCode: code } : {}),
-    });
+    const request = ++requestRef.current.generation;
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      const response = await onContinue({
+        action: mode,
+        playerName: name,
+        ...(joining ? { roomCode: code } : {}),
+      });
+      if (request !== requestRef.current.generation) return;
+      if (response?.ok) savePlayerName(name);
+      else {
+        setErrors({ remote: response?.error ?? "No se pudo ingresar a la sala. Inténtalo de nuevo." });
+        requestAnimationFrame(() => errorRef.current?.focus());
+      }
+    } catch {
+      if (request === requestRef.current.generation) setErrors({ remote: "No se pudo conectar con la sala. Inténtalo de nuevo." });
+    } finally {
+      if (request === requestRef.current.generation) {
+        busyRef.current = false;
+        setSubmitting(false);
+      }
+    }
   }
 
   return (
@@ -66,12 +91,19 @@ export default function RoomEntryModal({ mode, onContinue, onCancel }) {
         : "El código de la sala estará disponible cuando se confirme su creación."}
       actions={
         <>
-          <button type="submit" form="room-entry-form">Continuar</button>
+          <button type="submit" form="room-entry-form" disabled={submitting}>
+            {submitting ? "Conectando…" : "Continuar"}
+          </button>
           <button type="button" onClick={cancel}>Cancelar</button>
         </>
       }
     >
-      <form id="room-entry-form" className="room-entry-form" onSubmit={submit} noValidate>
+      <form id="room-entry-form" className="room-entry-form" onSubmit={submit} noValidate aria-busy={submitting}>
+        {errors.remote && (
+          <p ref={errorRef} className="room-entry-error room-entry-server-error" role="alert" tabIndex={-1}>
+            {errors.remote}
+          </p>
+        )}
         <div className="room-entry-field">
           <label htmlFor="room-entry-name">Tu nombre</label>
           <input
@@ -82,10 +114,11 @@ export default function RoomEntryModal({ mode, onContinue, onCancel }) {
             autoComplete="nickname"
             autoFocus
             required
+            disabled={submitting}
             value={playerName}
             onChange={(event) => {
               setPlayerName(event.target.value);
-              setErrors((previous) => ({ ...previous, playerName: undefined }));
+              setErrors((previous) => ({ ...previous, playerName: undefined, remote: undefined }));
             }}
             aria-invalid={Boolean(errors.playerName)}
             aria-describedby={errors.playerName ? "room-entry-name-error" : undefined}
@@ -108,10 +141,11 @@ export default function RoomEntryModal({ mode, onContinue, onCancel }) {
               autoCapitalize="characters"
               spellCheck={false}
               required
+              disabled={submitting}
               value={roomCode}
               onChange={(event) => {
                 setRoomCode(event.target.value.toUpperCase());
-                setErrors((previous) => ({ ...previous, roomCode: undefined }));
+                setErrors((previous) => ({ ...previous, roomCode: undefined, remote: undefined }));
               }}
               aria-invalid={Boolean(errors.roomCode)}
               aria-describedby={`room-entry-code-hint${errors.roomCode ? " room-entry-code-error" : ""}`}
