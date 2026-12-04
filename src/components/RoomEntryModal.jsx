@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { loadPlayerName, savePlayerName } from "../js/network/roomSocket.js";
 import GameModal from "./GameModal.jsx";
 import "../styles/room-entry.css";
 
 export default function RoomEntryModal({ mode, onContinue, onCancel }) {
   const dialogRef = useRef(null);
-  const [playerName, setPlayerName] = useState("");
+  const [playerName, setPlayerName] = useState(() => loadPlayerName());
   const [roomCode, setRoomCode] = useState("");
   const [errors, setErrors] = useState({});
   const joining = mode === "join";
@@ -45,6 +46,7 @@ export default function RoomEntryModal({ mode, onContinue, onCancel }) {
       return;
     }
 
+    savePlayerName(name);
     onContinue({
       action: mode,
       playerName: name,

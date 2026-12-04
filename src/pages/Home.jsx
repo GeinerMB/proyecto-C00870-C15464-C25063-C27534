@@ -1,9 +1,10 @@
 import { useNavigate } from "react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import GameModal from "../components/GameModal.jsx";
 import RoomEntryModal from "../components/RoomEntryModal.jsx";
 import { createGameSession } from "../js/game/gameSession.js";
+import { leaveRoom } from "../js/network/roomSocket.js";
 import "../styles/home.css";
 
 export default function Home() {
@@ -11,6 +12,10 @@ export default function Home() {
   const selectionRef = useRef(null);
   const entryTriggerRef = useRef(null);
   const [entryMode, setEntryMode] = useState(null);
+
+  useEffect(() => {
+    leaveRoom();
+  }, []);
 
   function openRoomEntry(mode, event) {
     entryTriggerRef.current = event.currentTarget;

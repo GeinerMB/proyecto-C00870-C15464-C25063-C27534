@@ -28,6 +28,7 @@
   --headers-bottom: #1d458a;
 
   --lock-close-icon: url(../assets/lock-close.svg);
+  --lock-open-icon: url(../assets/lock-open.svg);
 }
 
 /* --------------------------------------------------------------------------
@@ -481,6 +482,10 @@
   display: inline-block;
 }
 
+.lobby-mission-privacy[data-private="false"] .privacy-icon {
+  background-image: var(--lock-open-icon);
+}
+
 /* --------------------------------------------------------------------------
    4. Effects
    -------------------------------------------------------------------------- */
@@ -637,6 +642,10 @@
   background: var(--headers-top);
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+.lobby-entry-status--error {
+  border-color: var(--button-abandon-edge);
 }
 
 .lobby-entry-status p {
