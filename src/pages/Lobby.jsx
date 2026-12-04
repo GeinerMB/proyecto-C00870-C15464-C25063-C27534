@@ -32,10 +32,16 @@ import "../styles/lobby.css";
 export default function Lobby() {
   const location = useLocation();
 
-  return <LocalLobby key={location.key} progress={location.state?.session} />;
+  return (
+    <LocalLobby
+      key={location.key}
+      progress={location.state?.session}
+      roomRequest={location.state?.roomRequest}
+    />
+  );
 }
 
-function LocalLobby({ progress }) {
+function LocalLobby({ progress, roomRequest }) {
   const navigate = useNavigate();
 
   const session = progress ?? createGameSession();
@@ -44,13 +50,15 @@ function LocalLobby({ progress }) {
 
   const [role, setRole] = useState(currentPlayer.role);
   const [ready, setReady] = useState(false);
+  // The room service must confirm admission before a request can start a match.
+  const roomPending = Boolean(roomRequest);
 
   const level = getLevelConfig(session.levelId);
   const levelId = level.id;
   const planet = planetTypes[level.planetType];
 
   function play() {
-    if (!ready) return;
+    if (!ready || roomPending) return;
 
     const nextSession = {
       ...session,
@@ -67,16 +75,29 @@ function LocalLobby({ progress }) {
   
   return (
     <>
-      <div className="lobby">
+      <div className={roomPending ? "lobby lobby-entry-pending" : "lobby"}>
         <section id="lobby-room" className="lobby-room" aria-labelledby="lobby-room-title">
           <header className="lobby-room_header">
             <h1 id="lobby-room-title" className="lobby-room_title">
               Prepara tu escuadrón
             </h1>
             <p id="lobby-room_occupancy" className="lobby-room_occupancy">
-              1 jugador
+              {roomPending ? "Acceso a la sala pendiente" : "1 jugador"}
             </p>
           </header>
+
+          {roomPending && (
+            <div id="room-entry-status" className="lobby-entry-status" role="status">
+              <p>
+                <strong>
+                  {roomRequest.action === "create"
+                    ? "Solicitud de creación preparada."
+                    : "Solicitud de ingreso preparada."}
+                </strong>
+              </p>
+              <p>El acceso a salas aún no está disponible. Tus datos están preparados para la conexión.</p>
+            </div>
+          )}
 
           <ul id="players-list" className="players-list" aria-label="squad-players">
             <PlayerCard
@@ -107,12 +128,12 @@ function LocalLobby({ progress }) {
             <dl className="lobby-room_details">
               <div className="lobby-room_detail">
                 <dt>Sala:</dt>
-                <dd>GS-001</dd>
+                <dd>{roomPending ? "Por confirmar" : "GS-001"}</dd>
               </div>
 
               <div className="lobby-room_detail">
-                <dt>Código:</dt>
-                <dd>ABC-123</dd>
+                <dt>{roomRequest?.action === "join" ? "Código solicitado:" : "Código:"}</dt>
+                <dd>{roomPending ? roomRequest.roomCode ?? "Pendiente de creación" : "ABC-123"}</dd>
               </div>
             </dl>
           </footer>       
@@ -142,7 +163,7 @@ function LocalLobby({ progress }) {
             <dd>{level.difficulty}</dd>
           </dl>
 
-          {progress && (
+          {progress?.outcome && (
             <p role="status">
               {progress.outcome === "victory"
                 ? "¡Misión completada! Puedes comenzar una nueva partida."
@@ -163,7 +184,8 @@ function LocalLobby({ progress }) {
               type="button"
               className="lobby-mission-button lobby-mission-play"
               onClick={play}
-              disabled={!ready}
+              disabled={!ready || roomPending}
+              aria-describedby={roomPending ? "room-entry-status" : undefined}
             >
               Jugar
             </button>  
