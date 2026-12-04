@@ -233,6 +233,7 @@ humanas; la lógica se comparte entre el servidor y el modo local.
 | Velocidad de bala enemiga | 180 px/s | 200 px/s | 220 px/s |
 | Daño de bala enemiga | 0,5 | 0,5 | 0,5 |
 | Balas por descarga del jefe | 5 | 7 | 9 |
+| Patrones del jefe | 2 | 3 | 4 |
 | Intervalo de descarga del jefe | 1 s | 0,85 s | 0,7 s |
 | Vida del escudo | 18 | 26 | 34 |
 | Vida del casco | 18 | 24 | 30 |
@@ -253,9 +254,14 @@ humanas; la lógica se comparte entre el servidor y el modo local.
   protección frente a otras balas. Se reutiliza el efecto visual `player_hit.png`
   y el sonido de impacto existente. Disparar balas enemigas no genera sonido.
   El Guardián protegido absorbe las balas sin perder vida.
-- El jefe entra con escudo, avisa antes de su primera descarga y dispara un
-  abanico alternado en nivel 1, uno más amplio en nivel 2 y uno oscilante en
-  nivel 3. Estos patrones no apuntan al jugador. Hay un máximo de 120 balas
+- El jefe entra con escudo y avisa antes de su primera descarga. El nivel 1
+  alterna abanico frontal y doble abanico con corredor central. El nivel 2 añade
+  un barrido que cambia de dirección entre descargas. El nivel 3 añade un anillo
+  giratorio. Cada patrón dura dos descargas y la rotación sigue en orden al
+  recuperar el escudo; no reinicia al primer patrón. Los patrones no apuntan al
+  jugador y conservan la cantidad de balas, velocidad, daño y cadencia de cada
+  nivel. `bossPatterns`, `volleySpread` y `bossPatternVolleys` permiten ajustar
+  la secuencia. Hay un máximo de 120 balas
   hostiles simultáneas; se eliminan al salir del tablero o tras 8 segundos.
 - Al romper el escudo se limpian las balas del jefe y comienza la carga de 6 s.
   El daño al casco es permanente. Alcanzar el umbral interrumpe el rayo,
@@ -271,7 +277,8 @@ humanas; la lógica se comparte entre el servidor y el modo local.
 - Los avisos de nivel y jefe vuelven a sus posiciones sobre el tablero con
   opacidad máxima del 80 % y sin interceptar los controles. El aviso de nivel
   conserva su animación de 3 s y respeta la preferencia de movimiento reducido.
-- La vida y el escudo siguen al jefe justo encima de su nave. Al cargar el rayo,
+- Las barras roja y azul de vida y escudo siguen al jefe justo encima de su nave,
+  sin las palabras «Vida» y «Escudo» dibujadas. Al cargar el rayo,
   aparece energía creciente en el cañón; no se muestran contadores de daño ni
   de tiempo. Los lectores de pantalla conservan los medidores y la fase del jefe.
 - El nivel 2 genera 65 enemigos: 48 exploradores, 12 cazas y 5 bombarderos. Cada
@@ -299,6 +306,8 @@ con el código. Comprobar disparo sostenido, liberación al cambiar de ventana,
 impactos de medio punto, protección del Guardián y avisos al 80 % sobre el tablero.
 Comprobar que los medidores sigan al jefe durante su patrulla, que la carga sea
 visible en el cañón y que los patrones aceleren con cada nivel.
+Verificar dos descargas por patrón, la rotación de 2/3/4 patrones según el nivel
+y su continuidad después de interrumpir el rayo o de que termine de disparar.
 Repetir con un código inexistente: debe permanecer en el modal con el error.
 El modo local se prueba entrando directamente a `#/lobby`.
 
