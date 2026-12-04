@@ -11,7 +11,7 @@ export function createEnemyBullet(origin, angle, speed, boss = false) {
     vy: Math.sin(angle) * speed,
     damage: combatRules.enemyBulletDamage,
     radius: 4,
-    size: 36,
+    size: 40,
     age: 0,
     boss,
   };
@@ -25,7 +25,7 @@ export function updateEnemyBullets(bullets, dt, board) {
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
     bullet.age += dt;
-    if (bullet.age > 8 || bullet.x < -36 || bullet.x > board.width + 36
-      || bullet.y < -36 || bullet.y > board.height + 36) bullets.splice(i, 1);
+    if (bullet.age > 8 || bullet.x < -bullet.size || bullet.x > board.width + bullet.size
+      || bullet.y < -bullet.size || bullet.y > board.height + bullet.size) bullets.splice(i, 1);
   }
 }

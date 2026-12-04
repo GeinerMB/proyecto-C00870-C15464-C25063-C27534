@@ -13,6 +13,7 @@ import { createPlayerEffects } from "./playerEffects.js";
 import { createMedkitView } from "./medkitView.js";
 import { roles } from "../roles.js";
 import { getPlanetLayout, getPlayerLayout, tableroLogico } from "../shipGeometry.js";
+import { combatRules } from "../levels.js";
 export { getPlayerMuzzle } from "../shipGeometry.js";
 
 
@@ -157,6 +158,77 @@ function drawDreadnoughtBeam(context, enemy, beam, image) {
   context.restore();
 }
 
+function drawBossFeedback(context, enemy, board, colors) {
+  if (!enemy.isBoss || enemy.hp <= 0) return;
+  const canvas = context.canvas;
+  const scaleX = board.clientWidth / board.width;
+  const scaleY = board.clientHeight / board.height;
+  const viewScaleX = canvas.clientWidth / canvas.width;
+  const viewScaleY = canvas.clientHeight / canvas.height;
+  if (!scaleX || !scaleY || !viewScaleX || !viewScaleY) return;
+
+  const config = enemyTypes[enemy.type];
+  const spriteScale = getEnemyScale(enemy, scaleX, scaleY);
+  const centerX = enemy.x * viewScaleX;
+  const centerY = enemy.y * viewScaleY;
+  const spriteHeight = enemy.shield?.phase === "active"
+    ? shieldTypes[enemy.shield.type].frameWidth : config.hitHeight;
+  const halfHeight = spriteHeight * spriteScale * viewScaleY / (2 * scaleY);
+  const width = Math.min(132, canvas.clientWidth - 8);
+  const height = 32;
+  const x = Math.max(4, Math.min(centerX - width / 2, canvas.clientWidth - width - 4));
+  const y = Math.max(4, Math.min(centerY - halfHeight - height - 8, canvas.clientHeight - height - 4));
+
+  // Keep feedback readable in CSS pixels while matching each mode's sprite geometry.
+  context.save();
+  context.scale(1 / viewScaleX, 1 / viewScaleY);
+  if (enemy.attackPhase === "charging") {
+    const progress = Math.min(1, enemy.phaseTime / combatRules.bossChargeSeconds);
+    const radius = (8 + progress * 12) * (1 + Math.sin(enemy.phaseTime * Math.PI * 4) * 0.08);
+    const muzzleX = centerX - config.widthOnBoard * spriteScale * viewScaleX / (2 * scaleX);
+    const glow = context.createRadialGradient(muzzleX, centerY, 0, muzzleX, centerY, radius);
+    glow.addColorStop(0, "#fff");
+    glow.addColorStop(0.3, colors.energy);
+    glow.addColorStop(1, "rgb(86 132 255 / 0%)");
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(muzzleX, centerY, radius, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = colors.warning;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(muzzleX, centerY, radius * 0.75, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+    context.stroke();
+  }
+
+  context.fillStyle = colors.surface;
+  context.fillRect(x, y, width, height);
+  context.strokeStyle = colors.border;
+  context.lineWidth = 1;
+  context.strokeRect(x, y, width, height);
+  context.font = "10px sans-serif";
+  context.textBaseline = "middle";
+  const resources = [
+    { label: "Vida", value: enemy.hp, max: enemy.maxHp, color: "#ff5b5b" },
+    { label: "Escudo", value: enemy.shield?.hp ?? 0, max: enemy.shield?.maxHp ?? 1, color: colors.energy },
+  ];
+  resources.forEach((resource, index) => {
+    const top = y + 5 + index * 13;
+    const barX = x + 40;
+    const barWidth = width - 46;
+    const fraction = Math.max(0, Math.min(1, resource.value / Math.max(1, resource.max)));
+    context.fillStyle = colors.text;
+    context.fillText(resource.label, x + 4, top + 4);
+    context.fillStyle = colors.border;
+    context.fillRect(barX, top, barWidth, 8);
+    context.fillStyle = colors.surface;
+    context.fillRect(barX + 1, top + 1, barWidth - 2, 6);
+    context.fillStyle = resource.color;
+    context.fillRect(barX + 1, top + 1, (barWidth - 2) * fraction, 6);
+  });
+  context.restore();
+}
+
 function createEnemyHitTest(board, playerImage, bulletImage, enemyImages, planetImage, shieldImages) {
   const mask = document.createElement("canvas");
   const ctx = mask.getContext("2d", { willReadFrequently: true });
@@ -274,6 +346,14 @@ function drawPlanet(context, planet, image, board = context.canvas) {
 }
 
 export function createRenderer(context, playerSpriteUrl, planet) {
+  const styles = getComputedStyle(context.canvas);
+  const bossColors = {
+    surface: styles.getPropertyValue("--dialog-header-top").trim(),
+    border: styles.getPropertyValue("--button-border-light").trim(),
+    energy: styles.getPropertyValue("--game-energy").trim(),
+    warning: styles.getPropertyValue("--game-warning").trim(),
+    text: styles.getPropertyValue("--color-text").trim(),
+  };
   const planetImage = loadImage(planetTypes[planet.type].spriteUrl);
   const playerImage = loadImage(playerSpriteUrl);
   const playerImages = new Map(Object.entries(roles).map(([role, config]) => [role, loadImage(config.ship)]));
@@ -325,6 +405,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     if (playerShip.hp > 0) drawPlayer(context, playerShip, playerImage);
     drawPlayerEffects(context, playerShip, getPlayerLayout(canvas, playerShip));
     medkitView.drawAuras(players);
+    for (const enemy of enemies) drawBossFeedback(context, enemy, canvas, bossColors);
   }
 
   function renderSquad(plazas, proyectiles = [], enemigos = [], medkits = [], enemyBullets = []) {
@@ -358,6 +439,7 @@ export function createRenderer(context, playerSpriteUrl, planet) {
       }
     }
     medkitView.drawAuras(new Map(plazas.filter(Boolean).map(nave => [nave.id, nave])), tableroLogico);
+    for (const enemy of enemigos) drawBossFeedback(context, enemy, tableroLogico, bossColors);
   }
 
   return {

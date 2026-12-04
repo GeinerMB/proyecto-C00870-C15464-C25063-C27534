@@ -11,7 +11,7 @@ import { createInput } from "../js/game/systems/inputSystem.js";
 import { startGame } from "../js/game/gameLoop.js";
 import { createAudioSystem } from "../js/game/systems/audioSystem.js";
 import { getBossBeamAudioTime, shieldTypes } from "../js/game/entities/enemies.js";
-import { combatRules, getLevelConfig } from "../js/game/levels.js";
+import { getLevelConfig } from "../js/game/levels.js";
 import { getAbilityPercent } from "../js/game/systems/abilitySystem.js";
 import { planetTypes } from "../js/game/entities/planet.js";
 import { emitWithAck, getRoomSocket, leaveRoom, reconnectSavedRoom } from "../js/network/roomSocket.js";
@@ -543,32 +543,34 @@ function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
   return (
     <section id="game" className="game" aria-labelledby="game-title">
       <h1 id="game-title" className="game-visually-hidden">Defiende {hud.planet.name}</h1>
-      <header className="game-status-bar" aria-label="Misión y estado del jefe">
-        <strong>Nivel {hud.levelId} · {hud.planet.name}</strong>
-        {hud.bossIncoming && !hud.boss && <span className="game-boss-warning" role="status">¡Jefe en camino!</span>}
-        {hud.boss && (
-          <div className="game-boss-status" aria-label="Estado del jefe">
-            <ResourceMeter label="Vida del jefe" value={hud.boss.hp} maxValue={hud.boss.maxHp} variant="boss" icon={healthIcon} />
-            <ResourceMeter label="Escudo del jefe" value={hud.boss.shield?.hp ?? 0} maxValue={hud.boss.shield?.maxHp ?? 1} variant="energy" icon={energyIcon} />
-            <span role="status">
-              {hud.boss.attackPhase === "charging" ? "¡Interrumpe el rayo!"
-                : hud.boss.attackPhase === "firing" ? "¡Rayo activo!"
-                  : hud.boss.attackPhase === "recovering" ? "Recargando escudo" : "¡Jefe en combate!"}
-            </span>
-            {hud.boss.attackPhase === "charging" && (
-              <span className="game-boss-charge" aria-live="off">
-                {Math.max(0, combatRules.bossChargeSeconds - hud.boss.phaseTime).toFixed(1)} s · Daño: {hud.boss.chargeDamage}/{hud.boss.interruptDamage}
-              </span>
-            )}
-          </div>
-        )}
-      </header>
       <div className="game-board-area">
         <section className={enRed ? "game-board game-board-network" : "game-board"} aria-labelledby="game-board-title">
           <h2 id="game-board-title" className="game-visually-hidden">Zona de juego</h2>
           <p id="game-board-description" className="game-visually-hidden">
             Nivel {hud.levelId}: protege el planeta {hud.planet.name} de las naves enemigas.
           </p>
+          {(hud.bossIncoming || hud.boss) && (
+            <div className="game-board-notice" role="status" aria-live="polite">
+              <span aria-hidden="true">⚠</span>
+              {hud.boss ? "¡Jefe en combate!" : "¡Jefe en camino!"}
+            </div>
+          )}
+          <div key={hud.levelId} className="game-level-announcement" role="status" aria-live="polite">
+            <span>GALACTIC SQUADRONS</span>
+            <strong>NIVEL {hud.levelId}</strong>
+            <span>{hud.planet.name}</span>
+          </div>
+          {hud.boss && (
+            <div className="game-visually-hidden" role="group" aria-label="Estado del jefe">
+              <ResourceMeter label="Vida del jefe" value={hud.boss.hp} maxValue={hud.boss.maxHp} variant="boss" icon={healthIcon} />
+              <ResourceMeter label="Escudo del jefe" value={hud.boss.shield?.hp ?? 0} maxValue={hud.boss.shield?.maxHp ?? 1} variant="energy" icon={energyIcon} />
+              <span role="status">
+                {hud.boss.attackPhase === "charging" ? "Jefe cargando el rayo"
+                  : hud.boss.attackPhase === "firing" ? "Rayo activo"
+                    : hud.boss.attackPhase === "recovering" ? "Recargando escudo" : "Jefe en combate"}
+              </span>
+            </div>
+          )}
           <button
             type="button"
             className="game-menu"
