@@ -11,9 +11,9 @@ export const combatRules = {
 };
 
 const combatByLevel = {
-  1: { enemyFireInterval: 3, bulletSpeed: 180, volleyCount: 5, volleyInterval: 1.4, shieldHp: 18, hullHp: 18, interruptDamage: 4, planetDamage: 25 },
-  2: { enemyFireInterval: 2.4, bulletSpeed: 200, volleyCount: 7, volleyInterval: 1.2, shieldHp: 26, hullHp: 24, interruptDamage: 5, planetDamage: 40 },
-  3: { enemyFireInterval: 1.8, bulletSpeed: 220, volleyCount: 9, volleyInterval: 1, shieldHp: 34, hullHp: 30, interruptDamage: 6, planetDamage: 100 },
+  1: { enemyFireInterval: 3, bulletSpeed: 180, volleyCount: 5, volleyInterval: 1, shieldHp: 18, hullHp: 18, interruptDamage: 6, planetDamage: 25 },
+  2: { enemyFireInterval: 2.4, bulletSpeed: 200, volleyCount: 7, volleyInterval: 0.85, shieldHp: 26, hullHp: 24, interruptDamage: 8, planetDamage: 40 },
+  3: { enemyFireInterval: 1.8, bulletSpeed: 220, volleyCount: 9, volleyInterval: 0.7, shieldHp: 34, hullHp: 30, interruptDamage: 10, planetDamage: 100 },
 };
 
 export function getCombatConfig(levelId = DEFAULT_LEVEL_ID) {
