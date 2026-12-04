@@ -1,4 +1,13 @@
+import { getPlayerLayout, tableroLogico } from "../shipGeometry.js";
+
 export const HEAL_FX_SECONDS = 8 / 12; // Una vuelta de healing_aura.png.
+
+export function touchesMedkitOnBoard(kit, ship) {
+  const item = getPlayerLayout(tableroLogico, kit);
+  const player = getPlayerLayout(tableroLogico, ship);
+  return Math.abs(item.centerX - player.centerX) < (32 + player.height) / 2
+    && Math.abs(item.centerY - player.centerY) < (32 + player.width) / 2;
+}
 
 export function healPlayer(ship, fraction) {
   if (ship.hp <= 0 || ship.hp >= ship.maxHp) return false;
