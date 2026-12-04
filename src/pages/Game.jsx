@@ -14,8 +14,8 @@ import { getBossBeamAudioTime, shieldTypes } from "../js/game/entities/enemies.j
 import { getLevelConfig } from "../js/game/levels.js";
 import { getAbilityPercent } from "../js/game/systems/abilitySystem.js";
 import { planetTypes } from "../js/game/entities/planet.js";
+import { emitWithAck, getRoomSocket, leaveRoom, reconnectSavedRoom } from "../js/network/roomSocket.js";
 import GameModal from "../components/GameModal.jsx";
-
 
 import fighterShip from "../assets/player/fighter_ship.svg";
 import shieldShip from "../assets/player/shield_ship.svg";
@@ -121,12 +121,13 @@ export default function Game() {
       setup={location.state?.player}
       progress={location.state?.session}
       attemptId={location.state?.attemptId}
+      roomCode={location.state?.roomCode}
       testRole={new URLSearchParams(location.search).get("rol")}
     />
   );
 }
 
-function LocalGame({ setup, progress, attemptId, testRole }) {
+function LocalGame({ setup, progress, attemptId, roomCode, testRole }) {
   const navigate = useNavigate();
   const canvasRef = useRef(null);
   const plazasRef = useRef([]);
@@ -135,6 +136,7 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
   const botiquinesRef = useRef([]);
   const dialogRef = useRef(null);
   const controllerRef = useRef(null);
+  const networkInputRef = useRef(null);
   const socketRef = useRef(null);
   const audioRef = useRef(null);
   const savedRef = useRef(false);
@@ -144,17 +146,24 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
 
   const [plazasEnRed, setPlazasEnRed] = useState([]);
   const [errorDeRed, setErrorDeRed] = useState("");
-  const partidaDirecta = !progress;
+  const [networkHostId, setNetworkHostId] = useState(null);
+  const [networkMenuOpen, setNetworkMenuOpen] = useState(false);
+
+  const modoSala = Boolean(roomCode);
+  const partidaDirecta = !progress && !modoSala;
+  const enRed = modoSala || partidaDirecta;
 
   useEffect(() => {
-    if (!partidaDirecta) return;
+    if (!enRed) return undefined;
 
-    // Socket.IO connection and event handling for direct match
-    const socket = io("/partida", { autoConnect: false, auth: { rol: testRole } });
+    const socket = modoSala
+      ? getRoomSocket()
+      : io("/partida", { autoConnect: false, auth: { rol: testRole } });
     const audio = createAudioSystem();
     socketRef.current = socket;
     audioRef.current = audio;
-    socket.on("partida:sonido", (sonido) => {
+
+    function handleSound(sonido) {
       const sonidos = {
         disparo: audio.playPlayerShot,
         impacto: audio.playPlayerHit,
@@ -171,18 +180,17 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
         curacion: audio.playMedkitHeal,
       };
       sonidos[sonido]?.();
-    });
-    socket.on("partida:escuadron", (plazas) => {
+    }
+
+    function handleSquad(plazas) {
       plazasRef.current = plazas;
       setErrorDeRed("");
       setPlazasEnRed(plazas.map((nave) => {
         if (!nave) return null;
         return { ...nave, abilityPercent: getAbilityPercent(nave), esMiNave: nave.id === socket.id };
       }));
-    });
+    }
 
-
-    // Socket event handlers for receiving squad positions
     const controles = createInput(canvasRef.current, undefined, {
       onMovementChange(movimiento) {
         if (socket.connected) {
@@ -195,34 +203,63 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
       onAbility() {
         if (socket.connected) socket.emit("partida:habilidad");
       },
+      onEscape() {
+        if (gameState.phase === "playing") {
+          setNetworkMenuOpen((open) => !open);
+        }
+      },
     });
+    networkInputRef.current = controles;
 
-    socket.on("partida:estado", ({ plazas, proyectiles, enemigos, botiquines, planeta, fase, motivo, intentoId, nivelId, jefeEnCamino }) => {
+    function handleState({
+      plazas,
+      proyectiles,
+      enemigos,
+      botiquines,
+      planeta,
+      fase,
+      motivo,
+      intentoId,
+      nivelId,
+      jefeEnCamino,
+      anfitrionId,
+    }) {
       plazasRef.current = plazas;
       proyectilesRef.current = proyectiles;
       enemigosRef.current = enemigos;
       botiquinesRef.current = botiquines;
-      setPlazasEnRed(plazas.map(nave => nave && ({
-        ...nave, abilityPercent: getAbilityPercent(nave), esMiNave: nave.id === socket.id,
+      setNetworkHostId(anfitrionId ?? null);
+      setPlazasEnRed(plazas.map((nave) => nave && ({
+        ...nave,
+        abilityPercent: getAbilityPercent(nave),
+        esMiNave: nave.id === socket.id,
       })));
       gameState.planet.hp = planeta.hp;
       gameState.planet.type = planeta.type;
       gameState.phase = fase;
-      const jefe = enemigos.find(enemigo => enemigo.isBoss);
+      const jefe = enemigos.find((enemigo) => enemigo.isBoss);
       audio.syncBossBeam(fase === "playing" ? getBossBeamAudioTime(jefe) : null);
       if (gameState.attemptId !== intentoId) {
         gameState.attemptId = intentoId;
         savedRef.current = false;
       }
+      if (fase !== "playing") {
+        setNetworkMenuOpen(false);
+      }
       setHud((anterior) => {
         const boss = jefe ? {
-          type: jefe.type, hp: jefe.hp, maxHp: jefe.maxHp,
+          type: jefe.type,
+          hp: jefe.hp,
+          maxHp: jefe.maxHp,
           shield: jefe.shield ? { ...jefe.shield, maxHp: shieldTypes[jefe.shield.type].maxHp } : null,
         } : null;
         if (anterior.planet.hp === planeta.hp && anterior.phase === fase &&
             anterior.levelId === nivelId && anterior.bossIncoming === jefeEnCamino &&
             anterior.boss?.hp === boss?.hp && anterior.boss?.shield?.hp === boss?.shield?.hp &&
-            anterior.boss?.shield?.phase === boss?.shield?.phase) return anterior;
+            anterior.boss?.shield?.phase === boss?.shield?.phase &&
+            anterior.players.length === plazas.filter(Boolean).length) {
+          return anterior;
+        }
         const level = getLevelConfig(nivelId);
         return {
           ...anterior,
@@ -234,61 +271,156 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
           difficulty: level.difficulty,
           bossIncoming: jefeEnCamino,
           boss,
-          planet: { ...anterior.planet, type: planeta.type, name: planetTypes[planeta.type].name, hp: planeta.hp },
+          planet: {
+            ...anterior.planet,
+            type: planeta.type,
+            name: planetTypes[planeta.type].name,
+            hp: planeta.hp,
+          },
         };
       });
-    });
+    }
 
-    socket.on("partida:error", setErrorDeRed);
+    function handleBackToLobby(sala) {
+      const nextSession = {
+        levelId: sala.nivelId,
+        localPlayerId: socket.id,
+        roomCode: sala.codigo,
+        outcome: sala.outcome,
+        players: sala.plazas.filter(Boolean).map(({ id, name, role, score }) => ({
+          id,
+          name,
+          role,
+          score,
+        })),
+      };
+      navigate("/lobby", { replace: true, state: { session: nextSession } });
+    }
 
-    socket.on("connect_error", () => {
+    function handleExpelled(payload) {
+      setErrorDeRed(payload?.reason ?? "Has sido expulsado de la sala.");
+      navigate("/");
+    }
+
+    function handleConnectError() {
       setErrorDeRed("No se pudo conectar con el servidor de la partida.");
-    });
+    }
 
-    socket.on("disconnect", () => {
+    function handleDisconnect() {
       audio.syncBossBeam(null);
       plazasRef.current = [];
       proyectilesRef.current = [];
       enemigosRef.current = [];
       botiquinesRef.current = [];
       setPlazasEnRed([]);
-    });
+      if (modoSala) {
+        setErrorDeRed("Se perdió la conexión con la sala.");
+      }
+    }
 
-    socket.connect();
+    socket.on("partida:sonido", handleSound);
+    socket.on("partida:escuadron", handleSquad);
+    socket.on("partida:estado", handleState);
+    socket.on("partida:error", setErrorDeRed);
+    socket.on("sala:error", setErrorDeRed);
+    socket.on("sala:en-lobby", handleBackToLobby);
+    socket.on("sala:expulsado", handleExpelled);
+    socket.on("connect_error", handleConnectError);
+    socket.on("disconnect", handleDisconnect);
+
+    if (modoSala) {
+      if (socket.connected) {
+        socket.emit("partida:sincronizar");
+      } else {
+        reconnectSavedRoom().then((response) => {
+          if (!response.ok) {
+            setErrorDeRed(response.error ?? "No hay conexión activa con la sala.");
+            return;
+          }
+          if (response.sala?.estado === "lobby") {
+            handleBackToLobby(response.sala);
+          } else {
+            socket.emit("partida:sincronizar");
+          }
+        });
+      }
+    } else {
+      socket.connect();
+    }
 
     return () => {
       controles.dispose();
-      socket.off();
-      socket.disconnect();
+      networkInputRef.current = null;
+      socket.off("partida:sonido", handleSound);
+      socket.off("partida:escuadron", handleSquad);
+      socket.off("partida:estado", handleState);
+      socket.off("partida:error", setErrorDeRed);
+      socket.off("sala:error", setErrorDeRed);
+      socket.off("sala:en-lobby", handleBackToLobby);
+      socket.off("sala:expulsado", handleExpelled);
+      socket.off("connect_error", handleConnectError);
+      socket.off("disconnect", handleDisconnect);
+      if (!modoSala) {
+        socket.disconnect();
+      }
       audio.dispose();
       socketRef.current = null;
       audioRef.current = null;
     };
-  }, [gameState, partidaDirecta, testRole]);
+  }, [enRed, gameState, modoSala, navigate, testRole]);
+
+  useEffect(() => {
+    if (!enRed) return;
+    networkInputRef.current?.setEnabled(!networkMenuOpen && hud.phase === "playing");
+  }, [enRed, networkMenuOpen, hud.phase]);
 
   const activePlayer = hud.players.find(({ id }) => id === gameState.localPlayerId);
+  const isNetworkHost = !modoSala || networkHostId === socketRef.current?.id;
+  const effectivePhase = enRed && networkMenuOpen && hud.phase === "playing"
+    ? "paused"
+    : hud.phase;
+
   const defeatReason = hud.endReason === "planet-destroyed"
     ? `El planeta ${hud.planet.name} se quedó sin puntos de vida.`
-    : partidaDirecta ? "Todas las naves del escuadrón fueron eliminadas."
+    : enRed
+      ? "Todas las naves del escuadrón fueron eliminadas."
       : `La nave de ${activePlayer?.name ?? "tu jugador"} se quedó sin puntos de vida.`;
-  const paused = hud.phase === "paused";
+  const paused = effectivePhase === "paused";
   const title = {
     paused: "Partida en pausa",
     "level-complete": `¡Nivel ${hud.levelId} completado!`,
     defeat: "¡Perdiste!",
     victory: "¡Victoria final!",
-  }[hud.phase];
+  }[effectivePhase];
   const description = {
-    paused: "Continúa la partida o abandona para volver al inicio.",
-    "level-complete": partidaDirecta ? "El escuadrón puede continuar al siguiente nivel." : "Regresa al lobby para preparar el siguiente nivel.",
+    paused: enRed
+      ? "Continúa en la partida o abandona la sala para volver al inicio."
+      : "Continúa la partida o abandona para volver al inicio.",
+    "level-complete": partidaDirecta
+      ? "El escuadrón puede continuar al siguiente nivel."
+      : "Regresa al lobby para preparar el siguiente nivel.",
     defeat: defeatReason,
     victory: `Completaste los ${hud.totalLevels} niveles y salvaste los planetas.`,
-  }[hud.phase];
-  const continueLabel = hud.phase === "defeat"
+  }[effectivePhase];
+  const continueLabel = effectivePhase === "defeat"
     ? "Reintentar"
-    : hud.phase === "victory" ? (partidaDirecta ? "Salir" : "Volver al lobby") : "Continuar";
+    : effectivePhase === "victory"
+      ? (partidaDirecta ? "Salir" : "Volver al lobby")
+      : "Continuar";
 
-  function continueGame() {
+  async function continueGame() {
+    if (enRed && networkMenuOpen && hud.phase === "playing") {
+      setNetworkMenuOpen(false);
+      canvasRef.current?.focus();
+      return;
+    }
+
+    if (modoSala) {
+      const res = await emitWithAck("sala:volver-lobby");
+      if (!res.ok) setErrorDeRed(res.error);
+      return;
+    }
+
     if (partidaDirecta && hud.phase === "defeat") {
       socketRef.current?.emit("partida:reintentar");
       return;
@@ -309,12 +441,28 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
     }
   }
 
+  const sortedPlayers = [...hud.players].sort((a, b) => b.score - a.score);
+  const topScorer = sortedPlayers[0];
+  const winnerSummary = effectivePhase === "victory" && topScorer && sortedPlayers.length > 1
+    ? `Mejor puntaje del escuadrón: ${topScorer.name} (${topScorer.score} pts).`
+    : null;
+
+  function viewScoreboard() {
+    if (modoSala) leaveRoom();
+    navigate("/scoreboard");
+  }
+
+  function abandonMatch() {
+    if (modoSala) leaveRoom();
+    navigate("/");
+  }
+
   useEffect(() => {
     const canvas = canvasRef.current;
 
-    if (partidaDirecta) {
+    if (enRed) {
       const context = canvas.getContext("2d");
-      if (!context) return;
+      if (!context) return undefined;
 
       const renderer = createRenderer(context, roles.cazador.ship, gameState.planet);
       let frameId;
@@ -335,19 +483,19 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
       controller.stop();
       controllerRef.current = null;
     };
-  }, [gameState, partidaDirecta, hud.levelId]);
+  }, [enRed, gameState, hud.levelId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
 
-    if (hud.phase !== "playing" && !dialog.open) {
+    if (effectivePhase !== "playing" && !dialog.open) {
       dialog.showModal();
       if (hud.phase === "defeat") {
-        if (partidaDirecta) audioRef.current?.playGameOverVoice();
+        if (enRed) audioRef.current?.playGameOverVoice();
         else controllerRef.current?.playGameOverVoice();
       }
-    } else if (hud.phase === "playing" && dialog.open) {
+    } else if (effectivePhase === "playing" && dialog.open) {
       dialog.close();
       canvasRef.current?.focus();
     }
@@ -355,7 +503,7 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
     return () => {
       if (dialog.open) dialog.close();
     };
-  }, [hud.phase, partidaDirecta]);
+  }, [effectivePhase, enRed, hud.phase]);
 
   useEffect(() => {
     if (["defeat", "victory"].includes(hud.phase) && !savedRef.current) {
@@ -368,86 +516,89 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
     <section id="game" className="game" aria-labelledby="game-title">
       <h1 id="game-title" className="game-visually-hidden">Defiende {hud.planet.name}</h1>
       <div className="game-board-area">
-      <section className={partidaDirecta ? "game-board game-board-network" : "game-board"} aria-labelledby="game-board-title">
-        <h2 id="game-board-title" className="game-visually-hidden">Zona de juego</h2>
-        <p id="game-board-description" className="game-visually-hidden">
-          Nivel {hud.levelId}: protege el planeta {hud.planet.name} de las naves enemigas.
-        </p>
-        {(hud.bossIncoming || hud.boss) && (
-          <div className="game-board-notice" role="status" aria-live="polite">
-            <span aria-hidden="true">⚠</span>
-            {hud.boss ? "¡Jefe en combate!" : "¡Jefe en camino!"}
-          </div>
-        )}
-        <div
-          key={hud.levelId}
-          className="game-level-announcement"
-          role="status"
-          aria-live="polite"
-        >
-          <span>GALACTIC SQUADRONS</span>
-          <strong>NIVEL {hud.levelId}</strong>
-          <span>{hud.planet.name}</span>
-        </div>
-        {hud.boss && (
-          <div className="game-boss-status" aria-label="Estado del jefe">
-            <strong>Jefe</strong>
-            <ResourceMeter
-              label="Vida del jefe"
-              value={hud.boss.hp}
-              maxValue={hud.boss.maxHp}
-              variant="boss"
-              icon={healthIcon}
-            />
-            {hud.boss.shield && hud.boss.shield.phase !== "broken" && (
-              <ResourceMeter
-                label="Escudo del jefe"
-                value={hud.boss.shield.hp}
-                maxValue={hud.boss.shield.maxHp}
-                variant="energy"
-                icon={energyIcon}
-              />
-            )}
-          </div>
-        )}
-        <button
-          type="button"
-          className="game-menu"
-          aria-haspopup="dialog"
-          aria-controls="game-status-modal"
-          onClick={() => controllerRef.current?.pause()}
-          disabled={hud.phase !== "playing"}
-        >
-          <span aria-hidden="true">☰</span> Pausar
-        </button>
-        
-        <div className="game-planet">
-          <div className="game-planet-health">
-            <span className="game-planet-name">{hud.planet.name}</span>
-            <ResourceMeter
-              label={`Vida del planeta ${hud.planet.name}`}
-              value={hud.planet.hp}
-              maxValue={hud.planet.maxHp}
-              variant="health"
-              icon={healthIcon}
-            />
-          </div>
-        </div>
-        <canvas
-          ref={canvasRef}
-          id="game-board"
-          className={partidaDirecta ? "game-board-online" : undefined}
-          width="1280"
-          height="720"
-          tabIndex={0}
-          aria-labelledby="game-board-title"
-          aria-describedby="game-board-description"
-        >
-          <p>
-            Enfoca el tablero y usa WASD o las flechas para mover tu nave
+        <section className={enRed ? "game-board game-board-network" : "game-board"} aria-labelledby="game-board-title">
+          <h2 id="game-board-title" className="game-visually-hidden">Zona de juego</h2>
+          <p id="game-board-description" className="game-visually-hidden">
+            Nivel {hud.levelId}: protege el planeta {hud.planet.name} de las naves enemigas.
           </p>
-        </canvas>
-      </section>
+          {(hud.bossIncoming || hud.boss) && (
+            <div className="game-board-notice" role="status" aria-live="polite">
+              <span aria-hidden="true">⚠</span>
+              {hud.boss ? "¡Jefe en combate!" : "¡Jefe en camino!"}
+            </div>
+          )}
+          <div
+            key={hud.levelId}
+            className="game-level-announcement"
+            role="status"
+            aria-live="polite"
+          >
+            <span>GALACTIC SQUADRONS</span>
+            <strong>NIVEL {hud.levelId}</strong>
+            <span>{hud.planet.name}</span>
+          </div>
+          {hud.boss && (
+            <div className="game-boss-status" aria-label="Estado del jefe">
+              <strong>Jefe</strong>
+              <ResourceMeter
+                label="Vida del jefe"
+                value={hud.boss.hp}
+                maxValue={hud.boss.maxHp}
+                variant="boss"
+                icon={healthIcon}
+              />
+              {hud.boss.shield && hud.boss.shield.phase !== "broken" && (
+                <ResourceMeter
+                  label="Escudo del jefe"
+                  value={hud.boss.shield.hp}
+                  maxValue={hud.boss.shield.maxHp}
+                  variant="energy"
+                  icon={energyIcon}
+                />
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            className="game-menu"
+            aria-haspopup="dialog"
+            aria-controls="game-status-modal"
+            onClick={() => {
+              if (enRed) setNetworkMenuOpen(true);
+              else controllerRef.current?.pause();
+            }}
+            disabled={effectivePhase !== "playing"}
+          >
+            <span aria-hidden="true">☰</span> Pausar
+          </button>
+
+          <div className="game-planet">
+            <div className="game-planet-health">
+              <span className="game-planet-name">{hud.planet.name}</span>
+              <ResourceMeter
+                label={`Vida del planeta ${hud.planet.name}`}
+                value={hud.planet.hp}
+                maxValue={hud.planet.maxHp}
+                variant="health"
+                icon={healthIcon}
+              />
+            </div>
+          </div>
+          <canvas
+            ref={canvasRef}
+            id="game-board"
+            className={enRed ? "game-board-online" : undefined}
+            width="1280"
+            height="720"
+            tabIndex={0}
+            aria-labelledby="game-board-title"
+            aria-describedby="game-board-description"
+          >
+            <p>
+              Enfoca el tablero y usa WASD o las flechas para mover tu nave
+            </p>
+          </canvas>
+        </section>
       </div>
 
       <section className="game-squad" aria-labelledby="game-squad-title">
@@ -455,7 +606,7 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
         {errorDeRed && <p role="alert">{errorDeRed}</p>}
         <ul className="game-squad-list" aria-label="Jugadores del escuadrón">
           {squad.map((slot, index) => {
-            const player = partidaDirecta ? plazasEnRed[index] : hud.players[index];
+            const player = enRed ? plazasEnRed[index] : hud.players[index];
 
             return (
               <li key={slot.id}>
@@ -467,20 +618,32 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
       </section>
       <GameModal
         id="game-status-modal"
-        className={`game-modal-${hud.phase}`}
+        className={`game-modal-${effectivePhase}`}
         dialogRef={dialogRef}
         onCancel={(event) => {
           event.preventDefault();
           if (gameState.phase === "paused") controllerRef.current?.resume();
+          else if (enRed && networkMenuOpen) setNetworkMenuOpen(false);
         }}
         title={title}
         description={description}
         actions={
           <>
-            <button type="button" onClick={continueGame}>
-              {continueLabel}
+            <button
+              type="button"
+              onClick={continueGame}
+              disabled={modoSala && !paused && !isNetworkHost}
+            >
+              {modoSala && !paused && !isNetworkHost
+                ? "Esperando al anfitrión..."
+                : continueLabel}
             </button>
-            <button type="button" onClick={() => navigate("/")}>
+            {["defeat", "victory"].includes(effectivePhase) && (
+              <button type="button" onClick={viewScoreboard}>
+                Ver marcadores
+              </button>
+            )}
+            <button type="button" onClick={abandonMatch}>
               Abandonar
             </button>
           </>
@@ -488,9 +651,10 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
       >
         {!paused && (
           <>
-            <span className={hud.phase === "defeat" ? "game-defeat-icon" : "game-victory-icon"} aria-hidden="true">
-              {hud.phase === "defeat" ? "×" : "✓"}
+            <span className={effectivePhase === "defeat" ? "game-defeat-icon" : "game-victory-icon"} aria-hidden="true">
+              {effectivePhase === "defeat" ? "×" : "✓"}
             </span>
+            {winnerSummary && <p>{winnerSummary}</p>}
             <table className="game-results">
               <caption>Puntajes acumulados de la partida</caption>
               <thead>
@@ -500,7 +664,7 @@ function LocalGame({ setup, progress, attemptId, testRole }) {
                 </tr>
               </thead>
               <tbody>
-                {[...hud.players].sort((a, b) => b.score - a.score).map((player) => (
+                {sortedPlayers.map((player) => (
                   <tr key={player.id}>
                     <th scope="row">{player.name}</th>
                     <td>{player.score}</td>

@@ -3,16 +3,21 @@ import { roles } from "../js/game/roles.js";
 export default function PlayerCard({
   player,
   isCurrentPlayer,
+  canExpel = false,
   onRoleChange,
   onReady,
   onControls,
+  onExpel,
   leaveModalId,
 }) {
   const titleId = `${player.id}-title`;
   const roleSelectId = `${player.id}-role`;
   const displayedRole = roles[player.role];
+  const remoteStatus = player.connected === false
+    ? "Desconectado"
+    : player.ready ? "Listo" : "En preparación";
 
-	return (
+  return (
     <li>
       <article
         aria-labelledby={titleId}
@@ -20,13 +25,14 @@ export default function PlayerCard({
       >
         <h2 id={titleId} className="player-card_name">
           {player.name}
+          {player.isHost ? " (Anfitrión)" : ""}
         </h2>
 
         <figure className="player-ship-preview">
           <img
             className="player-card-ship"
             src={displayedRole.ship}
-  					alt={`Nave del rol ${displayedRole.label}`}
+            alt={`Nave del rol ${displayedRole.label}`}
             width="96"
             height="96"
           />
@@ -43,19 +49,19 @@ export default function PlayerCard({
               </label>
 
               <select
-								id={roleSelectId}
-								name={roleSelectId}
-								className="player-card-role-select"
-								value={player.role}
+                id={roleSelectId}
+                name={roleSelectId}
+                className="player-card-role-select"
+                value={player.role}
                 disabled={player.ready}
                 onChange={(event) => onRoleChange(event.target.value)}
-							>
-								{Object.entries(roles).map(([value, role]) => (
-									<option key={value} value={value}>
-										{role.label}
-									</option>
-								))}
-							</select>
+              >
+                {Object.entries(roles).map(([value, role]) => (
+                  <option key={value} value={value}>
+                    {role.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="player-card-actions">
@@ -89,14 +95,17 @@ export default function PlayerCard({
           </>
         ) : (
           <div className="player-card-status">
-            <p>{player.ready ? "Listo" : "En preparación"}</p>
+            <p>{displayedRole.label} · {remoteStatus}</p>
 
-            <button
-              type="button"
-              className="player-card-button player-card-button-expel"
-            >
-              Expulsar
-            </button>
+            {canExpel && (
+              <button
+                type="button"
+                className="player-card-button player-card-button-expel"
+                onClick={() => onExpel?.(player.id)}
+              >
+                Expulsar
+              </button>
+            )}
           </div>
         )}
       </article>

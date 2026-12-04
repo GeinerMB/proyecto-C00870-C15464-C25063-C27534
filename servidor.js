@@ -1,24 +1,47 @@
 import express from "express";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
 import { Server } from "socket.io";
-import { createPlayerShip, moveShip } from "./src/js/game/entities/player.js";
+import { moveShip } from "./src/js/game/entities/player.js";
 import { createPlayerBullet, updatePlayerBullets } from "./src/js/game/entities/playerBullet.js";
 import { getPlayerMuzzle, tableroLogico } from "./src/js/game/shipGeometry.js";
-import { DEFAULT_LEVEL_ID, getLevelConfig, hasNextLevel } from "./src/js/game/levels.js";
+import { hasNextLevel } from "./src/js/game/levels.js";
 import { createLevelBoss, updateEnemies } from "./src/js/game/entities/enemies.js";
 import { beamHitsPlayer, entityHitsEnemy, resolveBeamHits, resolveHits } from "./src/js/game/systems/collisionSystem.js";
-import { createPlanet } from "./src/js/game/entities/planetData.js";
-import { createSpawners, updateSpawners } from "./src/js/game/systems/spawnersSystem.js";
-import { activateAbility, updateAbility, isHunterActive, isGuardianActive, HUNTER_ABILITY, SPECIALIST_ABILITY } from "./src/js/game/systems/abilitySystem.js";
+import { updateSpawners } from "./src/js/game/systems/spawnersSystem.js";
+import {
+  activateAbility,
+  updateAbility,
+  isHunterActive,
+  isGuardianActive,
+  HUNTER_ABILITY,
+  SPECIALIST_ABILITY,
+} from "./src/js/game/systems/abilitySystem.js";
 import { dropMedkit, resolveMedkits, touchesMedkitOnBoard } from "./src/js/game/entities/medkit.js";
+import {
+  createRoom,
+  expelPlayer,
+  getPublicRoomState,
+  joinDirectRoom,
+  joinRoom,
+  markPlayerDisconnected,
+  reconnectRoom,
+  removePlayerFromRoom,
+  resetMatchInRoom,
+  returnRoomToLobby,
+  setPlayerRole,
+  startRoomMatch,
+  togglePlayerReady,
+  toggleRoomPrivacy,
+  validateStartRoom,
+} from "./modelos/salas.js";
 
 const app = express();
 const server = createServer(app);
 const io = new Server(server);
-const PUERTO = 3000;
+const PUERTO = Number(process.env.PORT) || 3000;
 const DIRECTORIO_ACTUAL = path.dirname(fileURLToPath(import.meta.url));
 const DIRECTORIO_PUBLICO = path.join(DIRECTORIO_ACTUAL, "dist");
 const RUTA_BASE = "/proyecto-C00870-C15464-C25063-C27534/";
@@ -52,93 +75,63 @@ app.use((peticion, respuesta) => {
   });
 });
 
-// app.listen(PUERTO, () => {
-//   console.log(`Servidor en http://localhost:${PUERTO}`);
-// });
-
 const partida = io.of("/partida");
-const plazas = Array(4).fill(null);
-const movimientos = new Map();
+const salas = new Map();
 const direcciones = ["arriba", "abajo", "izquierda", "derecha"];
 const PASOS_POR_SEGUNDO = 30;
-const proyectiles = [];
-const disparosPendientes = new Set();
-const habilidadesPendientes = new Set();
-const botiquines = [];
-let nivel = getLevelConfig(DEFAULT_LEVEL_ID);
-const enemigos = [];
-let generadores = createSpawners(nivel.spawners);
-let planeta = createPlanet(nivel.planetType);
-const contactos = new Map();
-let fase = "playing";
-let motivo = null;
-let intentoId = randomUUID();
-let oleadaCompletada = false;
-let jefeEnCamino = false;
-let puntajesIniciales = new Map();
 
-function obtenerEstadoPartida() {
-  return { plazas, proyectiles, enemigos, botiquines: botiquines.map(({ x, y, width, height }) => ({ x, y, width, height })), planeta, fase, motivo, intentoId, nivelId: nivel.id, jefeEnCamino };
+function obtenerEstadoPartida(sala) {
+  const { partida: match } = sala;
+  return {
+    plazas: match.naves,
+    proyectiles: match.proyectiles,
+    enemigos: match.enemigos,
+    botiquines: match.botiquines.map(({ x, y, width, height }) => ({ x, y, width, height })),
+    planeta: match.planeta,
+    fase: match.fase,
+    motivo: match.motivo,
+    intentoId: match.intentoId,
+    nivelId: match.nivel.id,
+    jefeEnCamino: match.jefeEnCamino,
+    anfitrionId: sala.anfitrionId,
+    salaCodigo: sala.codigo,
+  };
 }
 
-function reiniciarPartida(nivelId = DEFAULT_LEVEL_ID, conservarPuntajes = false) {
-  nivel = getLevelConfig(nivelId);
-  enemigos.length = 0;
-  proyectiles.length = 0;
-  botiquines.length = 0;
-  movimientos.clear();
-  disparosPendientes.clear();
-  habilidadesPendientes.clear();
-  contactos.clear();
-  generadores = createSpawners(nivel.spawners);
-  planeta = createPlanet(nivel.planetType);
-  fase = "playing";
-  motivo = null;
-  intentoId = randomUUID();
-  oleadaCompletada = false;
-  jefeEnCamino = false;
-  for (let i = 0; i < plazas.length; i++) {
-    const anterior = plazas[i];
-    if (!anterior) continue;
-    const nave = createPlayerShip(anterior.id);
-    nave.y = 150 + i * 120;
-    nave.name = anterior.name;
-    nave.role = anterior.role;
-    nave.score = conservarPuntajes ? anterior.score : (puntajesIniciales.get(anterior.id) ?? 0);
-    plazas[i] = nave;
-  }
-  puntajesIniciales = new Map(plazas.filter(Boolean).map(nave => [nave.id, nave.score]));
-}
+function comprobarDerrota(sala) {
+  const { partida: match } = sala;
+  if (match.fase !== "playing" || !match.naves.some(Boolean)) return false;
+  if (match.planeta.hp > 0 && match.naves.some((nave) => nave && nave.hp > 0)) return false;
 
-function comprobarDerrota() {
-  if (fase !== "playing" || !plazas.some(Boolean)) return false;
-  if (planeta.hp > 0 && plazas.some(nave => nave && nave.hp > 0)) return false;
-  fase = "defeat";
-  motivo = planeta.hp <= 0 ? "planet-destroyed" : "players-eliminated";
-  movimientos.clear();
-  disparosPendientes.clear();
-  habilidadesPendientes.clear();
+  match.fase = "defeat";
+  match.motivo = match.planeta.hp <= 0 ? "planet-destroyed" : "players-eliminated";
+  match.movimientos.clear();
+  match.disparosPendientes.clear();
+  match.habilidadesPendientes.clear();
   return true;
 }
 
-setInterval(() => {
-  if (!plazas.some(Boolean) || fase !== "playing") return;
+function emitirASala(sala, evento, payload) {
+  partida.to(sala.codigo).emit(evento, payload);
+}
+
+function actualizarPartidaSala(sala) {
+  const { partida: match } = sala;
+  if (sala.estado !== "playing" || !match.naves.some(Boolean) || match.fase !== "playing") return;
 
   const dt = 1 / PASOS_POR_SEGUNDO;
-  const habiaProyectiles = proyectiles.length > 0;
-  const habiaEnemigos = enemigos.length > 0;
-  const estadoAnterior = plazas.map(nave => nave && { hp: nave.hp, score: nave.score });
-  const vidaPlanetaAnterior = planeta.hp;
+  const habiaProyectiles = match.proyectiles.length > 0;
+  const habiaEnemigos = match.enemigos.length > 0;
+  const estadoAnterior = match.naves.map((nave) => nave && { hp: nave.hp, score: nave.score });
+  const vidaPlanetaAnterior = match.planeta.hp;
   let habilidadesActivas = false;
   let huboMovimiento = false;
 
-  updateEnemies(enemigos, dt);
-  updateSpawners(generadores, enemigos, dt);
+  updateEnemies(match.enemigos, dt);
+  updateSpawners(match.generadores, match.enemigos, dt);
+  updatePlayerBullets(match.proyectiles, dt, tableroLogico.width);
 
-  // Primero avanzan las balas que ya aparecieron en pantalla.
-  updatePlayerBullets(proyectiles, dt, tableroLogico.width);
-
-  for (const nave of plazas) {
+  for (const nave of match.naves) {
     if (!nave) continue;
 
     const estabaActiva = nave.ability.remaining > 0;
@@ -146,162 +139,462 @@ setInterval(() => {
     const teniaEfectoCuracion = nave.healFxRemaining > 0;
     updateAbility(nave, dt);
     nave.healFxRemaining = Math.max(0, nave.healFxRemaining - dt);
-    if (estabaActiva && nave.ability.remaining === 0) partida.emit("partida:sonido", "habilidad-fin");
-    if (estabaRecargando && nave.ability.readyIn === 0 && nave.hp > 0) partida.emit("partida:sonido", "habilidad-lista");
-    if (habilidadesPendientes.delete(nave.id) && activateAbility(nave)) {
+    if (estabaActiva && nave.ability.remaining === 0) emitirASala(sala, "partida:sonido", "habilidad-fin");
+    if (estabaRecargando && nave.ability.readyIn === 0 && nave.hp > 0) {
+      emitirASala(sala, "partida:sonido", "habilidad-lista");
+    }
+    if (match.habilidadesPendientes.delete(nave.id) && activateAbility(nave)) {
       if (nave.role === "especialista") {
-        dropMedkit(nave, botiquines, SPECIALIST_ABILITY.dropHealFraction);
-        partida.emit("partida:sonido", "habilidad-especialista");
+        dropMedkit(nave, match.botiquines, SPECIALIST_ABILITY.dropHealFraction);
+        emitirASala(sala, "partida:sonido", "habilidad-especialista");
       } else {
-        partida.emit("partida:sonido", "habilidad-activar");
+        emitirASala(sala, "partida:sonido", "habilidad-activar");
       }
     }
-    if (nave.ability.readyIn > 0 || estabaRecargando || teniaEfectoCuracion || nave.healFxRemaining > 0) habilidadesActivas = true;
+    if (nave.ability.readyIn > 0 || estabaRecargando || teniaEfectoCuracion || nave.healFxRemaining > 0) {
+      habilidadesActivas = true;
+    }
 
-    const movimiento = movimientos.get(nave.id);
+    const movimiento = match.movimientos.get(nave.id);
     if (movimiento && nave.hp > 0) {
       const { x, y } = nave;
       moveShip(nave, movimiento, dt);
       if (nave.x !== x || nave.y !== y) huboMovimiento = true;
     }
 
-    // La bala nueva aparece en la punta de la nave en su posición actual.
-    if (disparosPendientes.delete(nave.id) && nave.hp > 0 && !isGuardianActive(nave)) {
+    if (match.disparosPendientes.delete(nave.id) && nave.hp > 0 && !isGuardianActive(nave)) {
       const punta = getPlayerMuzzle(tableroLogico, nave);
       const damage = isHunterActive(nave) ? HUNTER_ABILITY.bulletDamage : 1;
-      proyectiles.push(createPlayerBullet(punta, nave.id, damage));
-      partida.emit("partida:sonido", "disparo");
+      match.proyectiles.push(createPlayerBullet(punta, nave.id, damage));
+      emitirASala(sala, "partida:sonido", "disparo");
     }
   }
 
-  const jugadores = new Map(plazas.filter(Boolean).map(nave => [nave.id, nave]));
-  if (resolveMedkits(botiquines, jugadores, touchesMedkitOnBoard, SPECIALIST_ABILITY.pickupHealFraction)) {
-    partida.emit("partida:sonido", "curacion");
+  const jugadores = new Map(match.naves.filter(Boolean).map((nave) => [nave.id, nave]));
+  if (resolveMedkits(match.botiquines, jugadores, touchesMedkitOnBoard, SPECIALIST_ABILITY.pickupHealFraction)) {
+    emitirASala(sala, "partida:sonido", "curacion");
   }
-  resolveHits(jugadores, enemigos, proyectiles, entityHitsEnemy, contactos, planeta, {
-    onPlayerHit: () => partida.emit("partida:sonido", "impacto"),
-    onEnemyDestroyed: enemigo => partida.emit("partida:sonido", enemigo.isBoss ? "jefe-muerte" : "enemigo"),
+  resolveHits(jugadores, match.enemigos, match.proyectiles, entityHitsEnemy, match.contactos, match.planeta, {
+    onPlayerHit: () => emitirASala(sala, "partida:sonido", "impacto"),
+    onEnemyDestroyed: (enemigo) => emitirASala(sala, "partida:sonido", enemigo.isBoss ? "jefe-muerte" : "enemigo"),
   });
-  resolveBeamHits(jugadores, enemigos, beamHitsPlayer);
-  for (let i = 0; i < plazas.length; i++) {
-    if (plazas[i] && estadoAnterior[i].hp > 0 && plazas[i].hp === 0) {
-      partida.emit("partida:sonido", "explosion-jugador");
-    }
-  }
-  if (vidaPlanetaAnterior > 0 && planeta.hp === 0) {
-    partida.emit("partida:sonido", "explosion-planeta");
-  }
-  let termino = comprobarDerrota();
-  const todosGenerados = generadores.every(generador => generador.spawned >= generador.maxEnemies);
-  if (!termino && !oleadaCompletada && todosGenerados) {
-    jefeEnCamino = enemigos.length > 0;
-    if (enemigos.length === 0) {
-      oleadaCompletada = true;
-      jefeEnCamino = false;
-      enemigos.push(createLevelBoss(nivel.bossType, tableroLogico));
-      partida.emit("partida:sonido", "jefe-aparece");
-    }
-  } else if (!termino && oleadaCompletada && !enemigos.some(enemigo => enemigo.isBoss)) {
-    fase = hasNextLevel(nivel.id) ? "level-complete" : "victory";
-    motivo = fase === "victory" ? "campaign-cleared" : "level-cleared";
-    movimientos.clear();
-    disparosPendientes.clear();
-    termino = true;
-    partida.emit("partida:sonido", "victoria");
-  }
-  const cambioJugadores = plazas.some((nave, i) => nave && (
-    nave.hp !== estadoAnterior[i].hp || nave.score !== estadoAnterior[i].score
-  ));
-  if (cambioJugadores) publicarEscuadron();
+  resolveBeamHits(jugadores, match.enemigos, beamHitsPlayer);
 
-  if (huboMovimiento || habiaProyectiles || proyectiles.length > 0 ||
-      habiaEnemigos || enemigos.length > 0 || cambioJugadores ||
-      vidaPlanetaAnterior !== planeta.hp || habilidadesActivas || termino) {
-    partida.emit("partida:estado", obtenerEstadoPartida());
+  for (let i = 0; i < match.naves.length; i++) {
+    if (match.naves[i] && estadoAnterior[i]?.hp > 0 && match.naves[i].hp === 0) {
+      emitirASala(sala, "partida:sonido", "explosion-jugador");
+    }
+  }
+  if (vidaPlanetaAnterior > 0 && match.planeta.hp === 0) {
+    emitirASala(sala, "partida:sonido", "explosion-planeta");
+  }
+
+  let termino = comprobarDerrota(sala);
+  const todosGenerados = match.generadores.every((generador) => generador.spawned >= generador.maxEnemies);
+  if (!termino && !match.oleadaCompletada && todosGenerados) {
+    match.jefeEnCamino = match.enemigos.length > 0;
+    if (match.enemigos.length === 0) {
+      match.oleadaCompletada = true;
+      match.jefeEnCamino = false;
+      match.enemigos.push(createLevelBoss(match.nivel.bossType, tableroLogico));
+      emitirASala(sala, "partida:sonido", "jefe-aparece");
+    }
+  } else if (!termino && match.oleadaCompletada && !match.enemigos.some((enemigo) => enemigo.isBoss)) {
+    match.fase = hasNextLevel(match.nivel.id) ? "level-complete" : "victory";
+    match.motivo = match.fase === "victory" ? "campaign-cleared" : "level-cleared";
+    match.movimientos.clear();
+    match.disparosPendientes.clear();
+    termino = true;
+    emitirASala(sala, "partida:sonido", "victoria");
+  }
+
+  const cambioJugadores = match.naves.some((nave, i) => nave && (
+    nave.hp !== estadoAnterior[i]?.hp || nave.score !== estadoAnterior[i]?.score
+  ));
+  if (cambioJugadores) emitirASala(sala, "partida:escuadron", match.naves);
+
+  if (huboMovimiento || habiaProyectiles || match.proyectiles.length > 0 ||
+      habiaEnemigos || match.enemigos.length > 0 || cambioJugadores ||
+      vidaPlanetaAnterior !== match.planeta.hp || habilidadesActivas || termino) {
+    emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
+  }
+}
+
+setInterval(() => {
+  for (const sala of salas.values()) {
+    actualizarPartidaSala(sala);
   }
 }, 1000 / PASOS_POR_SEGUNDO);
 
+function respond(ack, payload) {
+  if (typeof ack === "function") ack(payload);
+}
 
-function publicarEscuadron() {
-  partida.emit("partida:escuadron", plazas);
+function obtenerSalaDelSocket(socket) {
+  const codigo = socket.data.roomCode;
+  return codigo ? salas.get(codigo) : null;
+}
+
+function notificarCambioSala(sala, hostChanged) {
+  if (sala.estado === "lobby") {
+    emitirASala(sala, "sala:estado", getPublicRoomState(sala));
+    return;
+  }
+
+  if (comprobarDerrota(sala) || hostChanged) {
+    emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
+  }
+  emitirASala(sala, "partida:escuadron", sala.partida.naves);
+}
+
+function abandonarSalaActual(socket) {
+  const sala = obtenerSalaDelSocket(socket);
+  if (!sala) return;
+
+  socket.leave(sala.codigo);
+  socket.data.roomCode = null;
+  const { deleted, hostChanged } = removePlayerFromRoom(salas, sala, socket.id);
+  if (deleted) return;
+
+  notificarCambioSala(sala, hostChanged);
+}
+
+function desconectarSalaActual(socket) {
+  const sala = obtenerSalaDelSocket(socket);
+  if (!sala) return;
+
+  if (sala.directa) {
+    abandonarSalaActual(socket);
+    return;
+  }
+
+  socket.leave(sala.codigo);
+  socket.data.roomCode = null;
+  const { found, hostChanged } = markPlayerDisconnected(salas, sala, socket.id, {
+    onExpire(outcome) {
+      if (!outcome.deleted) {
+        notificarCambioSala(sala, outcome.hostChanged);
+      }
+    },
+  });
+
+  if (found) {
+    notificarCambioSala(sala, hostChanged);
+  }
 }
 
 partida.on("connection", (socket) => {
-  if (fase !== "playing") {
-    socket.emit("partida:error", "La partida ha terminado.");
-    socket.disconnect(true);
-    return;
+  const modoSala = socket.handshake.auth?.modo === "sala";
+
+  if (!modoSala) {
+    const joined = joinDirectRoom({ salas, socketId: socket.id, role: socket.handshake.auth?.rol });
+    if (!joined.ok) {
+      socket.emit("partida:error", joined.error);
+      socket.disconnect(true);
+      return;
+    }
+    const { sala } = joined;
+    socket.data.roomCode = sala.codigo;
+    socket.join(sala.codigo);
+    socket.emit("partida:estado", obtenerEstadoPartida(sala));
+    emitirASala(sala, "partida:escuadron", sala.partida.naves);
   }
-  const indice = plazas.indexOf(null);
 
-  if (indice === -1) {
-    socket.emit("partida:error", "La partida está llena.");
-    socket.disconnect(true);
-    return;
-  }
-
-  const nave = createPlayerShip(socket.id);
-  nave.y = 150 + indice * 120;
-  nave.name = `Jugador ${indice + 1}`;
-  const rol = socket.handshake.auth?.rol;
-  nave.role = ["cazador", "guardian", "especialista"].includes(rol) ? rol : "cazador";
-  plazas[indice] = nave;
-  puntajesIniciales.set(nave.id, 0);
-  socket.emit("partida:estado", obtenerEstadoPartida());
-
-  socket.on("partida:mover", (entrada) => {
-    if (fase !== "playing" || !plazas[indice] || plazas[indice].hp <= 0) return;
-    if (!entrada || !direcciones.every((d) => typeof entrada[d] === "boolean")) {
+  socket.on("sala:crear", (datos = {}, ack) => {
+    abandonarSalaActual(socket);
+    const result = createRoom({
+      salas,
+      socketId: socket.id,
+      playerName: datos.playerName,
+      role: datos.role,
+    });
+    if (!result.ok) {
+      socket.emit("sala:error", result.error);
+      respond(ack, { ok: false, error: result.error });
       return;
     }
 
+    const { sala, playerToken } = result;
+    socket.data.roomCode = sala.codigo;
+    socket.join(sala.codigo);
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala, playerToken });
+  });
+
+  socket.on("sala:unirse", (datos = {}, ack) => {
+    abandonarSalaActual(socket);
+    const result = joinRoom({
+      salas,
+      socketId: socket.id,
+      playerName: datos.playerName,
+      roomCode: datos.roomCode,
+      role: datos.role,
+    });
+    if (!result.ok) {
+      socket.emit("sala:error", result.error);
+      respond(ack, { ok: false, error: result.error });
+      return;
+    }
+
+    const { sala, playerToken, reconnected } = result;
+    socket.data.roomCode = sala.codigo;
+    socket.join(sala.codigo);
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala, playerToken, reconnected });
+
+    if (reconnected && sala.estado === "playing") {
+      socket.emit("sala:partida-iniciada", {
+        roomCode: sala.codigo,
+        levelId: sala.nivelId,
+        attemptId: sala.partida.intentoId,
+        sala: estadoSala,
+      });
+      emitirASala(sala, "partida:escuadron", sala.partida.naves);
+      emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
+    }
+  });
+
+  socket.on("sala:reconectar", (datos = {}, ack) => {
+    const result = reconnectRoom({
+      salas,
+      socketId: socket.id,
+      roomCode: datos.roomCode,
+      playerToken: datos.playerToken,
+    });
+    if (!result.ok) {
+      respond(ack, { ok: false, error: result.error });
+      return;
+    }
+
+    const { sala, playerToken } = result;
+    socket.data.roomCode = sala.codigo;
+    socket.join(sala.codigo);
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala, playerToken, reconnected: true });
+
+    if (sala.estado === "playing") {
+      emitirASala(sala, "partida:escuadron", sala.partida.naves);
+      emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
+    }
+  });
+
+  socket.on("sala:obtener", (ack) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala) {
+      respond(ack, { ok: false, error: "No estás conectado a ninguna sala." });
+      return;
+    }
+    const estadoSala = getPublicRoomState(sala);
+    socket.emit("sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala });
+  });
+
+  socket.on("sala:rol", (datos = {}, ack) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala) {
+      respond(ack, { ok: false, error: "No estás en una sala activa." });
+      return;
+    }
+    const result = setPlayerRole(sala, socket.id, datos.role);
+    if (!result.ok) {
+      socket.emit("sala:error", result.error);
+      respond(ack, { ok: false, error: result.error });
+      return;
+    }
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala });
+  });
+
+  socket.on("sala:listo", (ack) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala) {
+      respond(ack, { ok: false, error: "No estás en una sala activa." });
+      return;
+    }
+    const result = togglePlayerReady(sala, socket.id);
+    if (!result.ok) {
+      socket.emit("sala:error", result.error);
+      respond(ack, { ok: false, error: result.error });
+      return;
+    }
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala });
+  });
+
+  socket.on("sala:privacidad", (ack) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala) {
+      respond(ack, { ok: false, error: "No estás en una sala activa." });
+      return;
+    }
+    const result = toggleRoomPrivacy(sala, socket.id);
+    if (!result.ok) {
+      socket.emit("sala:error", result.error);
+      respond(ack, { ok: false, error: result.error });
+      return;
+    }
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala });
+  });
+
+  socket.on("sala:expulsar", (datos = {}, ack) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala) {
+      respond(ack, { ok: false, error: "No estás en una sala activa." });
+      return;
+    }
+    const result = expelPlayer(sala, socket.id, datos.playerId);
+    if (!result.ok) {
+      socket.emit("sala:error", result.error);
+      respond(ack, { ok: false, error: result.error });
+      return;
+    }
+
+    const targetSocket = partida.sockets.get(datos.playerId);
+    if (targetSocket) {
+      targetSocket.leave(sala.codigo);
+      targetSocket.data.roomCode = null;
+      targetSocket.emit("sala:expulsado", {
+        reason: "Has sido expulsado de la sala por el anfitrión.",
+      });
+    }
+
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala });
+  });
+
+  socket.on("sala:iniciar", (ack) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala) {
+      respond(ack, { ok: false, error: "No estás en una sala activa." });
+      return;
+    }
+    const validation = validateStartRoom(sala, socket.id);
+    if (!validation.ok) {
+      socket.emit("sala:error", validation.error);
+      respond(ack, { ok: false, error: validation.error });
+      return;
+    }
+
+    startRoomMatch(sala);
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:partida-iniciada", {
+      roomCode: sala.codigo,
+      levelId: sala.nivelId,
+      attemptId: sala.partida.intentoId,
+      sala: estadoSala,
+    });
+    emitirASala(sala, "partida:escuadron", sala.partida.naves);
+    emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
+    respond(ack, { ok: true });
+  });
+
+  socket.on("sala:volver-lobby", (ack) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala) {
+      respond(ack, { ok: false, error: "No estás en una sala activa." });
+      return;
+    }
+    const result = returnRoomToLobby(sala, socket.id);
+    if (!result.ok) {
+      socket.emit("sala:error", result.error);
+      respond(ack, { ok: false, error: result.error });
+      return;
+    }
+    const estadoSala = getPublicRoomState(sala);
+    emitirASala(sala, "sala:estado", estadoSala);
+    emitirASala(sala, "sala:en-lobby", estadoSala);
+    respond(ack, { ok: true, sala: estadoSala });
+  });
+
+  socket.on("sala:abandonar", (ack) => {
+    abandonarSalaActual(socket);
+    respond(ack, { ok: true });
+  });
+
+  socket.on("partida:sincronizar", () => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala || sala.estado !== "playing") return;
+    socket.emit("partida:escuadron", sala.partida.naves);
+    socket.emit("partida:estado", obtenerEstadoPartida(sala));
+  });
+
+  socket.on("partida:mover", (entrada) => {
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala || sala.estado !== "playing") return;
+    const { partida: match } = sala;
+    const nave = match.naves.find((entry) => entry?.id === socket.id);
+    if (match.fase !== "playing" || !nave || nave.hp <= 0) return;
+    if (!entrada || !direcciones.every((d) => typeof entrada[d] === "boolean")) return;
+
     const { arriba, abajo, izquierda, derecha } = entrada;
-    movimientos.set(socket.id, { arriba, abajo, izquierda, derecha });
+    match.movimientos.set(socket.id, { arriba, abajo, izquierda, derecha });
   });
 
   socket.on("partida:disparar", () => {
-    if (fase === "playing" && plazas[indice]?.hp > 0) disparosPendientes.add(socket.id);
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala || sala.estado !== "playing") return;
+    const { partida: match } = sala;
+    const nave = match.naves.find((entry) => entry?.id === socket.id);
+    if (match.fase === "playing" && nave?.hp > 0) {
+      match.disparosPendientes.add(socket.id);
+    }
   });
 
   socket.on("partida:habilidad", () => {
-    if (fase === "playing" && plazas[indice]?.hp > 0) habilidadesPendientes.add(socket.id);
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala || sala.estado !== "playing") return;
+    const { partida: match } = sala;
+    const nave = match.naves.find((entry) => entry?.id === socket.id);
+    if (match.fase === "playing" && nave?.hp > 0) {
+      match.habilidadesPendientes.add(socket.id);
+    }
   });
 
   socket.on("partida:reintentar", () => {
-    if (fase !== "defeat" || plazas[indice]?.id !== socket.id) return;
-    reiniciarPartida(nivel.id);
-    publicarEscuadron();
-    partida.emit("partida:estado", obtenerEstadoPartida());
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala || sala.estado !== "playing") return;
+    const { partida: match } = sala;
+    const nave = match.naves.find((entry) => entry?.id === socket.id);
+    if (match.fase !== "defeat" || !nave) return;
+
+    resetMatchInRoom(sala, match.nivel.id, false);
+    emitirASala(sala, "partida:escuadron", sala.partida.naves);
+    emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
   });
 
   socket.on("partida:continuar", () => {
-    if (fase !== "level-complete" || plazas[indice]?.id !== socket.id) return;
-    reiniciarPartida(nivel.id + 1, true);
-    publicarEscuadron();
-    partida.emit("partida:estado", obtenerEstadoPartida());
+    const sala = obtenerSalaDelSocket(socket);
+    if (!sala || sala.estado !== "playing") return;
+    const { partida: match } = sala;
+    const nave = match.naves.find((entry) => entry?.id === socket.id);
+    if (match.fase !== "level-complete" || !nave) return;
+
+    resetMatchInRoom(sala, match.nivel.id + 1, true);
+    emitirASala(sala, "partida:escuadron", sala.partida.naves);
+    emitirASala(sala, "partida:estado", obtenerEstadoPartida(sala));
   });
 
-  console.log(`${nave.name} conectado: ${socket.id}`);
-  publicarEscuadron();
-
   socket.on("disconnect", () => {
-    plazas[indice] = null;
-    movimientos.delete(socket.id);
-    contactos.delete(socket.id);
-    puntajesIniciales.delete(socket.id);
-    disparosPendientes.delete(socket.id);
-    habilidadesPendientes.delete(socket.id);
-    for (const botiquin of botiquines) botiquin.contacts.delete(socket.id);
-    if (!plazas.some(Boolean)) {
-      puntajesIniciales.clear();
-      reiniciarPartida();
-    } else if (comprobarDerrota()) {
-      partida.emit("partida:estado", obtenerEstadoPartida());
-    }
-    publicarEscuadron();
+    desconectarSalaActual(socket);
   });
 });
 
-server.listen(PUERTO, () => {
+server.listen(PUERTO, "0.0.0.0", () => {
   console.log(`Servidor en http://localhost:${PUERTO}`);
+  const interfaces = os.networkInterfaces();
+  for (const entries of Object.values(interfaces)) {
+    for (const info of entries ?? []) {
+      if (info.family === "IPv4" && !info.internal) {
+        console.log(`Red local (LAN): http://${info.address}:${PUERTO}`);
+      }
+    }
+  }
 });

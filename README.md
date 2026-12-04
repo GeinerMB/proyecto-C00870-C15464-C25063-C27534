@@ -150,7 +150,9 @@ de bloqueo después de obtener cambios del equipo, se puede utilizar `npm ci`.
    ```
 
 5. Abrir [http://localhost:3000/](http://localhost:3000/). El servidor redirige
-   al camino base del proyecto y entrega los archivos de `dist/`. Para detenerlo,
+   al camino base del proyecto, entrega los archivos de `dist/` y publica la
+   dirección de red local (LAN) en la terminal para que otros jugadores de la
+   misma red puedan unirse desde `http://<IP-LOCAL>:3000/`. Para detenerlo,
    presionar `Ctrl + C` en la terminal.
 
 Durante el desarrollo de la interfaz, utilizar Vite como alternativa:
@@ -160,13 +162,13 @@ npm run dev
 ```
 
 Abrir la URL indicada por la terminal. Vite actualiza la interfaz al guardar
-cambios; este comando no inicia Express y no requiere una compilación previa.
-Para detenerlo, presionar `Ctrl + C`.
+cambios y redirige `/socket.io` al puerto `3000` si Express está ejecutando con
+`npm run dev:server`. Para detenerlo, presionar `Ctrl + C`.
 
 Express sirve la última compilación disponible: después de modificar la interfaz,
 ejecutar nuevamente `npm run build` y recargar el navegador para ver los cambios
-desde el puerto 3000. El servidor básico ya está implementado; la sincronización
-multijugador corresponde a una entrega posterior.
+desde el puerto 3000. El servidor mediante Socket.IO gestiona las salas
+de espera, el combate en tiempo real y la reconexión de jugadores.
 
 ## Comandos disponibles
 
@@ -186,45 +188,29 @@ la política de ejecución bloquea `npm.ps1`.
 | `npm run lint` | `npm.cmd run lint` | Revisa el código con ESLint. |
 | `npm run lint:css:game` | `npm.cmd run lint:css:game` | Revisa los estilos del juego en `src/styles/game.css` con Stylelint. |
 
-## Flujo de juego y marcadores locales
+## Flujo multijugador, salas, reconexión y marcadores
 
-Esta entrega ejecuta una partida local con un jugador. Los otros jugadores del
-lobby son ejemplos; no participan en el combate ni aparecen en los resultados.
-El servidor Express sirve la interfaz; la sincronización multijugador queda pendiente.
+El juego funciona tanto en red local (varias pestañas o dispositivos conectados al
+servidor Express/Socket.IO en el puerto `3000`) como en partida local:
 
-- **Pausa:** presionar Escape o el botón Pausar abre un modal con Continuar y
-  Abandonar. Durante la pausa se detienen enemigos, proyectiles, habilidades y
-  entradas del teclado. Continuar o Escape reanuda; Abandonar vuelve al inicio.
-- **Fin de nivel:** derrotar al jefe muestra el puntaje acumulado. Continuar
-  lleva al lobby; Jugar inicia el nivel siguiente con los puntos conservados.
-- **Derrota:** perder la nave o el planeta muestra los resultados y registra el
-  puntaje alcanzado. Reintentar vuelve al lobby y Jugar repite el mismo nivel
-  recuperando los puntos que había al comenzarlo, para no duplicarlos.
-- **Inicio de nivel:** la nave y el planeta recuperan toda su vida. También se
-  reinician posición, enemigos, proyectiles y habilidades.
-- **Victoria final:** completar el nivel 3 muestra el modal final y registra los
-  puntos acumulados. Volver al lobby prepara una partida nueva desde el nivel 1
-  con cero puntos; Abandonar vuelve al inicio.
-- **Marcadores:** se muestran los 5 mejores resultados individuales, de mayor a
-  menor, con nombres repetidos permitidos. Los empates conservan el orden de
-  registro. No se registran pausas, abandonos ni cierres intermedios de nivel.
-  Cada intento terminado se registra una sola vez.
-
-Los resultados se guardan bajo `galactic-squadrons.high-scores.v1` en LocalStorage,
-por navegador y origen. Si los datos son inválidos, se omiten. Si el navegador no
-permite guardar, el juego sigue funcionando y muestra un aviso; los resultados
-solo quedan disponibles temporalmente mientras la página permanezca abierta.
-El progreso viaja entre juego y lobby en el estado de navegación; no se guarda
-como una partida persistente en LocalStorage.
-
-Desde Jugar, entrar al lobby y comenzar. El tablero usa WASD o flechas para
-moverse, Espacio para disparar y E para activar la habilidad.
-
-Verificar pausa con botón y Escape, continuación por el lobby, reintento con
-puntaje restaurado, abandono y victoria al completar el tercer nivel. Tras una
-derrota o victoria, abrir Marcadores y recargar para comprobar la persistencia.
-Para comprobar el estado vacío, eliminar únicamente la clave indicada desde las
-herramientas de desarrollo del navegador y recargar Marcadores.
+- **Crear o unirse a una sala:** desde `Jugar`, elegir **Crear sala** o
+  **Unirse a una sala** mediante código (`XXX-XXX`). El nombre ingresado se
+  recuerda automáticamente en `localStorage` (`galactic-squadrons.player-name.v1`).
+- **Sala de espera (Lobby):** muestra en tiempo real los jugadores conectados
+  (máximo 4 por sala), su rol (`Cazador`, `Guardián`, `Especialista`) y su estado
+  (`Listo` / `En preparación`). El anfitrión puede alternar privacidad, expulsar
+  jugadores e iniciar la partida cuando todo el escuadrón esté listo.
+- **Reconexión:** si un jugador pierde conexión o recarga la página, conserva su
+  espacio, nave, rol y puntaje durante la ventana de espera (2 minutos). Al
+  recargar la pestaña se reconecta automáticamente por token de sesión, o bien
+  puede volver a unirse desde el inicio con el mismo código de sala y nombre.
+- **Fin de ronda y marcadores:** al completar un nivel, perder o alcanzar la
+  victoria final se muestran los puntajes acumulados de la partida, el ganador y
+  las opciones para regresar a la sala de espera, abrir `Marcadores` o abandonar
+  la sesión. Los 5 mejores puntajes se guardan en `localStorage` bajo la clave
+  `galactic-squadrons.high-scores.v1`.
+- **Controles:** mover con `WASD` o flechas direccionales, disparar con `Espacio`,
+  activar habilidad de rol con `E` y abrir menú/pausa con `Escape`.
 
 ## Archivos de dependencias y compilación
 
