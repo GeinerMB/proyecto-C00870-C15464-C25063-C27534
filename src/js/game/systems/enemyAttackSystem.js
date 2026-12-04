@@ -12,6 +12,36 @@ function recoverBoss(enemy) {
   enemy.nextBeamHit.clear();
 }
 
+function spreadAngles(count, center, spread) {
+  return Array.from({ length: count }, (_, index) =>
+    center + (count > 1 ? index / (count - 1) - 0.5 : 0) * spread);
+}
+
+function getBossVolleyAngles(config, volley) {
+  const { volleyCount: count, volleySpread: spread, bossPatterns } = config;
+  const pattern = bossPatterns[Math.floor(volley / combatRules.bossPatternVolleys) % bossPatterns.length];
+
+  switch (pattern) {
+    case "split-fan": {
+      const upperCount = Math.floor(count / 2) + (count % 2 && volley % 2 ? 1 : 0);
+      // Keep a central corridor and alternate the extra bullet for odd-sized volleys.
+      return [
+        ...spreadAngles(upperCount, Math.PI - spread * 0.35, spread * 0.3),
+        ...spreadAngles(count - upperCount, Math.PI + spread * 0.35, spread * 0.3),
+      ];
+    }
+    case "sweep": {
+      const direction = volley % 2 ? 1 : -1;
+      return spreadAngles(count, Math.PI + direction * spread * 0.3, spread * 0.45);
+    }
+    case "ring":
+      return Array.from({ length: count }, (_, index) =>
+        Math.PI + volley * 0.2 + index * Math.PI * 2 / count);
+    default:
+      return spreadAngles(count, Math.PI, spread);
+  }
+}
+
 function updateBoss(enemy, bullets, planet, levelId, dt, origin) {
   const config = getCombatConfig(levelId);
   if (enemy.attackPhase === "entering") return;
@@ -63,11 +93,7 @@ function updateBoss(enemy, bullets, planet, levelId, dt, origin) {
   if (bullets.length + config.volleyCount > combatRules.maxEnemyBullets) return;
 
   const volley = enemy.volleyIndex++;
-  const swing = levelId === 1 ? (volley % 2 ? 0.12 : -0.12)
-    : levelId === 2 ? (volley % 2 ? 0.24 : -0.24) : Math.sin(volley * 0.55) * 0.4;
-  const spread = levelId === 1 ? 1.25 : levelId === 2 ? 1.55 : 1.85;
-  for (let i = 0; i < config.volleyCount; i++) {
-    const angle = Math.PI + swing + (i / (config.volleyCount - 1) - 0.5) * spread;
+  for (const angle of getBossVolleyAngles(config, volley)) {
     bullets.push(createEnemyBullet(origin, angle, config.bulletSpeed, true));
   }
 }

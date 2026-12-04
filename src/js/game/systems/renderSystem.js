@@ -206,19 +206,15 @@ function drawBossFeedback(context, enemy, board, colors) {
   context.strokeStyle = colors.border;
   context.lineWidth = 1;
   context.strokeRect(x, y, width, height);
-  context.font = "10px sans-serif";
-  context.textBaseline = "middle";
   const resources = [
-    { label: "Vida", value: enemy.hp, max: enemy.maxHp, color: "#ff5b5b" },
-    { label: "Escudo", value: enemy.shield?.hp ?? 0, max: enemy.shield?.maxHp ?? 1, color: colors.energy },
+    { value: enemy.hp, max: enemy.maxHp, color: "#ff5b5b" },
+    { value: enemy.shield?.hp ?? 0, max: enemy.shield?.maxHp ?? 1, color: colors.energy },
   ];
   resources.forEach((resource, index) => {
     const top = y + 5 + index * 13;
-    const barX = x + 40;
-    const barWidth = width - 46;
+    const barX = x + 6;
+    const barWidth = width - 12;
     const fraction = Math.max(0, Math.min(1, resource.value / Math.max(1, resource.max)));
-    context.fillStyle = colors.text;
-    context.fillText(resource.label, x + 4, top + 4);
     context.fillStyle = colors.border;
     context.fillRect(barX, top, barWidth, 8);
     context.fillStyle = colors.surface;
@@ -352,7 +348,6 @@ export function createRenderer(context, playerSpriteUrl, planet) {
     border: styles.getPropertyValue("--button-border-light").trim(),
     energy: styles.getPropertyValue("--game-energy").trim(),
     warning: styles.getPropertyValue("--game-warning").trim(),
-    text: styles.getPropertyValue("--color-text").trim(),
   };
   const planetImage = loadImage(planetTypes[planet.type].spriteUrl);
   const playerImage = loadImage(playerSpriteUrl);

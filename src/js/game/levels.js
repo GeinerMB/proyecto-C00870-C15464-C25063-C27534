@@ -8,12 +8,46 @@ export const combatRules = {
   maxEnemyBullets: 120,
   bossChargeSeconds: 6,
   bossRecoverySeconds: 0.8,
+  bossPatternVolleys: 2,
 };
 
 const combatByLevel = {
-  1: { enemyFireInterval: 3, bulletSpeed: 180, volleyCount: 5, volleyInterval: 1, shieldHp: 18, hullHp: 18, interruptDamage: 6, planetDamage: 25 },
-  2: { enemyFireInterval: 2.4, bulletSpeed: 200, volleyCount: 7, volleyInterval: 0.85, shieldHp: 26, hullHp: 24, interruptDamage: 8, planetDamage: 40 },
-  3: { enemyFireInterval: 1.8, bulletSpeed: 220, volleyCount: 9, volleyInterval: 0.7, shieldHp: 34, hullHp: 30, interruptDamage: 10, planetDamage: 100 },
+  1: {
+    enemyFireInterval: 3,
+    bulletSpeed: 180,
+    volleyCount: 5,
+    volleyInterval: 1,
+    volleySpread: 1.25,
+    bossPatterns: ["fan", "split-fan"],
+    shieldHp: 18,
+    hullHp: 18,
+    interruptDamage: 6,
+    planetDamage: 25,
+  },
+  2: {
+    enemyFireInterval: 2.4,
+    bulletSpeed: 200,
+    volleyCount: 7,
+    volleyInterval: 0.85,
+    volleySpread: 1.55,
+    bossPatterns: ["fan", "split-fan", "sweep"],
+    shieldHp: 26,
+    hullHp: 24,
+    interruptDamage: 8,
+    planetDamage: 40,
+  },
+  3: {
+    enemyFireInterval: 1.8,
+    bulletSpeed: 220,
+    volleyCount: 9,
+    volleyInterval: 0.7,
+    volleySpread: 1.85,
+    bossPatterns: ["fan", "split-fan", "sweep", "ring"],
+    shieldHp: 34,
+    hullHp: 30,
+    interruptDamage: 10,
+    planetDamage: 100,
+  },
 };
 
 export function getCombatConfig(levelId = DEFAULT_LEVEL_ID) {
