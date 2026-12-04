@@ -2,7 +2,8 @@ export const ENEMY_SPRITE_SCALE = 1.25;
 
 export const shieldTypes = {
   round: {
-    maxHp: 4,
+    // spriteUrl: roundShieldImg,
+    maxHp: 6,
     frameWidth: 128,
     frameHeight: 128,
     frameCount: 20,
@@ -19,7 +20,7 @@ export const enemyTypes = {
     frameHeight: 37,
     frameCount: 6, // Cantidad de fotogramas de la animación.
     framesPerSecond: 10, // Velocidad de reproducción
-    velocityX: -40, // Velocidad horizontal hacia la izquierda
+    velocityX: -80, // Velocidad horizontal hacia la izquierda
     rotation: -Math.PI / 2,
     widthOnBoard: 37, // Ancho horizontal después del giro.
     maxHp: 1, // Cantidad de impactos que resiste este enemigo
@@ -32,12 +33,12 @@ export const enemyTypes = {
     frameHeight: 37,
     frameCount: 6, // Cantidad de fotogramas de la animación.
     framesPerSecond: 10, // Velocidad de reproducción
-    velocityX: -40, // Velocidad horizontal hacia la izquierda
+    velocityX: -35, // Velocidad horizontal hacia la izquierda
     rotation: -Math.PI / 2,
     widthOnBoard: 37, // Ancho horizontal después del giro.
     maxHp: 2, // Cantidad de impactos que resiste este enemigo
     points: 1, // Cantidad de puntos que otorga el enemigo al ser destruido
-    planetDamage: 5, // Cantidad de daño que hace al planeta
+    planetDamage: 6, // Cantidad de daño que hace al planeta
   },
   fighter: {
     hitHeight: 32,
@@ -45,10 +46,10 @@ export const enemyTypes = {
     frameHeight: 37,
     frameCount: 6, // Cantidad de fotogramas de la animación.
     framesPerSecond: 10, // Velocidad de reproducción
-    velocityX: -60, // Velocidad horizontal hacia la izquierda
+    velocityX: -30, // Velocidad horizontal hacia la izquierda
     rotation: -Math.PI / 2,
     widthOnBoard: 37, // Ancho horizontal después del giro.
-    maxHp: 2, // Cantidad de impactos que resiste este enemigo
+    maxHp: 3, // Cantidad de impactos que resiste este enemigo
     points: 1, // Cantidad de puntos que otorga el enemigo al ser destruido
     planetDamage: 1, // Cantidad de daño que hace al planeta
   },

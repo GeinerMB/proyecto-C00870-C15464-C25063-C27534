@@ -20,7 +20,7 @@ import {
   getAbilityPercent,
 } from "./systems/abilitySystem.js";
 
-export function startGame(canvas, state, onHudChange) {
+export function startGame(canvas, state, onHudChange, onActionUnavailable) {
   const context = canvas.getContext("2d");
   if (!context) {
     return { pause() {}, resume() {}, togglePause() {}, restart() {}, stop() {}, playGameOverVoice() {} };

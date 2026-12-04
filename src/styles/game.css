@@ -102,6 +102,30 @@ body:has(.game) {
   transform: translateX(-50%);
 }
 
+.game-action-notice {
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  left: 50%;
+  width: min(28rem, calc(100% - 2rem));
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--game-warning);
+  background: var(--dialog-header-top);
+  color: var(--game-warning);
+  font-weight: 700;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.game-action-feedback {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem;
+  border: 1px solid var(--game-warning);
+  background: var(--dialog-header-top);
+  color: var(--game-warning);
+}
+
 .game-level-announcement {
   position: absolute;
   z-index: 3;
