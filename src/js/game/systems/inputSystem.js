@@ -15,6 +15,7 @@ function createFallbackState() {
       pressedKeys: new Set(),
       movement: { arriba: false, abajo: false, izquierda: false, derecha: false },
       pendingShots: 0,
+      shooting: false,
       abilityRequested: false,
     },
   };
@@ -30,10 +31,13 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
     movement.abajo = pressedKeys.has("KeyS") || pressedKeys.has("ArrowDown");
     movement.izquierda = pressedKeys.has("KeyA") || pressedKeys.has("ArrowLeft");
     movement.derecha = pressedKeys.has("KeyD") || pressedKeys.has("ArrowRight");
+    handlers.onMovementChange?.({ ...movement });
   }
 
   function clearKeys() {
     clearInputState(gameState);
+    handlers.onFireChange?.(false, true);
+    handlers.onMovementChange?.({ ...input.movement });
   }
 
   function handleKeyDown(event) {
@@ -50,13 +54,20 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
 
     if (event.code === "KeyE") {
       event.preventDefault();
-      if (!event.repeat) input.abilityRequested = true;
+      if (!event.repeat) {
+        if (handlers.onAbility) handlers.onAbility();
+        else input.abilityRequested = true;
+      }
       return;
     }
 
     if (event.code === "Space") {
       event.preventDefault();
-      if (!event.repeat) input.pendingShots += 1;
+      if (!event.repeat) {
+        input.shooting = true;
+        input.pendingShots = 1;
+        handlers.onFireChange?.(true);
+      }
       return;
     }
 
@@ -68,6 +79,10 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
   }
 
   function handleKeyUp(event) {
+    if (event.code === "Space" && input.shooting) {
+      input.shooting = false;
+      handlers.onFireChange?.(false);
+    }
     if (input.pressedKeys.delete(event.code)) {
       syncMovement();
     }
@@ -101,7 +116,7 @@ export function createInput(canvas, gameState = createFallbackState(), handlers 
   function consumeShots() {
     const shots = input.pendingShots;
     input.pendingShots = 0;
-    return shots;
+    return input.shooting ? 1 : shots;
   }
 
   function consumeAbility() {
