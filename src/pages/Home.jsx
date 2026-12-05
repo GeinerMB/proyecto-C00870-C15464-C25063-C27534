@@ -6,6 +6,18 @@ import RoomEntryModal from "../components/RoomEntryModal.jsx";
 import { enterRoom, getRoomSocket, leaveRoom } from "../js/network/roomSocket.js";
 import "../styles/home.css";
 
+let nextRoomRequestId = 0;
+
+function createRoomRequestId() {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+
+  nextRoomRequestId += 1;
+  return `room-${Date.now().toString(36)}-${nextRoomRequestId.toString(36)}`;
+}
+
 export default function Home() {
   const navigate = useNavigate();
   const selectionRef = useRef(null);
@@ -40,7 +52,7 @@ export default function Home() {
   async function prepareRoomRequest(roomRequest) {
     const request = ++entryRef.current.generation;
     entryRef.current.pending = true;
-    const response = await enterRoom(crypto.randomUUID(), roomRequest);
+    const response = await enterRoom(createRoomRequestId(), roomRequest);
     if (request !== entryRef.current.generation) return { ok: false, cancelled: true };
     entryRef.current.pending = false;
     if (!response.ok || !response.sala) return response;
