@@ -52,7 +52,7 @@ export default function Rules() {
                     <span className="rules-key rules-key-space">Espacio</span>
                   </div>
                   <p className="rules-column-text">
-                    Presiona la barra espaciadora para disparar.
+                    Mantén presionada la barra espaciadora para disparar. Cada disparo tiene una recarga de 0,2 segundos.
                   </p>
                 </div>
               </div>
@@ -142,7 +142,7 @@ export default function Rules() {
                     <span aria-hidden="true">🎯</span> Foco de Disparo
                   </div>
                   <p className="rules-column-text">
-                    Esquiva oportunamente su rayo devastador y descarga disparos concentrados en sus puntos críticos.
+                    Esquiva los patrones de balas y rompe el escudo. Durante la carga del rayo, daña su casco para interrumpirlo antes de que alcance el planeta. El daño al casco permanece cuando recupera el escudo.
                   </p>
                 </div>
               </div>

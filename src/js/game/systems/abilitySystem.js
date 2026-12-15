@@ -1,7 +1,7 @@
 export const HUNTER_ABILITY = {
   duration: 4,
   cooldown: 8,
-  speedMultiplier: 1.15,
+  speedMultiplier: 1.25,
   bulletDamage: 2,
 };
 

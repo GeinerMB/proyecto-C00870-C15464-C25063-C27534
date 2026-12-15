@@ -7,8 +7,8 @@ export function createMedkitView(context, loadImage, getPlayerLayout) {
   const auraImage = loadImage(healingAuraUrl);
   const canvas = context.canvas;
 
-  function getKitLayout(kit) {
-    const layout = getPlayerLayout(canvas, kit);
+  function getKitLayout(kit, board = canvas) {
+    const layout = getPlayerLayout(board, kit);
     if (!layout) return null;
 
     const size = 32 * Math.min(1, layout.scaleX, layout.scaleY);
@@ -26,11 +26,11 @@ export function createMedkitView(context, loadImage, getPlayerLayout) {
     );
   }
 
-  function drawItems(medkits) {
+  function drawItems(medkits, board = canvas) {
     if (!kitImage.complete || !kitImage.naturalWidth) return;
 
     for (const kit of medkits) {
-      const layout = getKitLayout(kit);
+      const layout = getKitLayout(kit, board);
       if (!layout) continue;
 
       const { centerX, centerY, scaleX, scaleY, size } = layout;
@@ -41,13 +41,13 @@ export function createMedkitView(context, loadImage, getPlayerLayout) {
     }
   }
 
-  function drawAuras(players) {
+  function drawAuras(players, board = canvas) {
     if (!auraImage.complete || !auraImage.naturalWidth) return;
 
     for (const ship of players.values()) {
       if (ship.hp <= 0 || ship.healFxRemaining <= 0) continue;
 
-      const layout = getPlayerLayout(canvas, ship);
+      const layout = getPlayerLayout(board, ship);
       if (!layout) continue;
 
       const elapsed = HEAL_FX_SECONDS - ship.healFxRemaining;

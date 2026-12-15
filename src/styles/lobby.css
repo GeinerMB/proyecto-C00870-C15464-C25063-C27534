@@ -28,6 +28,7 @@
   --headers-bottom: #1d458a;
 
   --lock-close-icon: url(../assets/lock-close.svg);
+  --lock-open-icon: url(../assets/lock-open.svg);
 }
 
 /* --------------------------------------------------------------------------
@@ -481,6 +482,10 @@
   display: inline-block;
 }
 
+.lobby-mission-privacy[data-private="false"] .privacy-icon {
+  background-image: var(--lock-open-icon);
+}
+
 /* --------------------------------------------------------------------------
    4. Effects
    -------------------------------------------------------------------------- */
@@ -629,4 +634,65 @@
   to {
     background-position: 100% 0%;
   }
-}   
+}
+
+.lobby-entry-status {
+  padding: var(--space-1);
+  border: 1px solid var(--lobby-box-border-light);
+  background: var(--headers-top);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.lobby-entry-status--error {
+  border-color: var(--button-abandon-edge);
+}
+
+.lobby-entry-status p {
+  margin: 0;
+}
+
+.lobby-entry-status p + p {
+  margin-top: 0.5rem;
+}
+
+.lobby-entry-pending footer dl,
+.lobby-entry-pending footer dl > div {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.lobby-entry-pending footer dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 48rem) {
+  .lobby-entry-pending {
+    flex-direction: column;
+  }
+
+  .lobby-entry-pending .players-list {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .lobby-entry-pending .player-card h2 {
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+
+  .lobby-entry-pending .player-card-button,
+  .lobby-entry-pending .player-card-role-select {
+    min-height: 2.75rem;
+    font-size: 0.875rem;
+  }
+
+  .lobby-entry-pending .player-card-role-label {
+    font-size: 0.875rem;
+  }
+}
